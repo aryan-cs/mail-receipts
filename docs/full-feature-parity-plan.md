@@ -5,8 +5,27 @@ This document is the implementation contract for the Free Thread. It inventories
 ## Evidence and confidence
 
 - TrackMailBox package: official CRX for `ehjodlhmklenpehdmniggfnanblabodg`, extracted read-only at `/tmp/trackmailbox-extracted`. CRX SHA-256: `9551b8fb7754959782552e76509cf3cd9272277a6ada1963afd27b21ac2fc25d`. REA application Evidence: `ev_e9930885e24afae942460c57e0b6a54ba7a28847cce258d84c2c0e1ad6f5f608`; application inventory complete, semantic relations partial. Shipped-file corroboration: `content/`, `popup/`, `background/service-worker.js`, manifest, CSS, images, and the [official FAQ](https://trackmailbox.com/faq).
-- Mailsuite package: official CRX for `ndnaehgpjlnokgebbaldlmgkapkpjkkb`, extracted read-only at `/tmp/mailsuite-extracted`. CRX SHA-256: `c2b0eb39342256197387bbc4ced0d1ca05b029d9d9bbd539b1c3d42703a2ba5c`. REA application Evidence: `ev_5dc525b358471903d82367a1a85a3bc84a072cebaad963e272ec5f12cd8b6c44`; application graph partial because seven large minified bundles exhausted semantic-analysis heap. Mailsuite claims below are corroborated by its manifest, shipped UI classes/assets/strings, [official pricing](https://mailsuite.com/en/pricing), [email tracking page](https://mailsuite.com/en/features/email-tracking), and [follow-up reminders page](https://mailsuite.com/en/features/follow-up-reminders).
+- Mailsuite package: official CRX for `ndnaehgpjlnokgebbaldlmgkapkpjkkb`, extracted read-only at `/tmp/mailsuite-extracted`. CRX SHA-256: `c2b0eb39342256197387bbc4ced0d1ca05b029d9d9bbd539b1c3d42703a2ba5c`. REA application Evidence: `ev_5dc525b358471903d82367a1a85a3bc84a072cebaad963e272ec5f12cd8b6c44`; application graph partial because seven large minified bundles exhausted semantic-analysis heap. Mailsuite items below identify whether evidence is a pricing entitlement, public product claim, shipped string/class/asset, or shipped control path. Partial semantic coverage means this cannot be presented as proof of every dynamic Mailsuite behavior.
 - Static inspection establishes shipped code and UI assets. It does not prove that a dynamic path works in the user's Gmail account. Every Gmail claim requires the real-browser gates near the end of this document.
+
+## Canonical requirement IDs
+
+Inventory bullets below describe vendor surfaces. Implementation work and milestone reports use these IDs so a feature is not counted twice under different headings.
+
+| ID | Mail View capability | Decision |
+| --- | --- | --- |
+| `MV-01` | Safe Gmail mounting, sizing, lifecycle and header placement | Adopt, release blocker |
+| `MV-02` | Account ownership/isolation and service configuration | Adopt single-account safety; OAuth deferred |
+| `MV-03` | Pixel tracking, send/Undo/schedule identity and history | Adopt |
+| `MV-04` | Per-link redirects, history and notifications | Adopt |
+| `MV-05` | Auto/manual compose modes and templates | Adopt |
+| `MV-06` | Best Time calendar and native scheduling | Adopt with Mail View data provenance |
+| `MV-07` | Sent/Scheduled/search badges, double checks and activity timeline | Adopt |
+| `MV-08` | Desktop/email notifications, reminders, hot/revival/no-reply policies | Adopt in phases; Gmail authorization blocks no-reply |
+| `MV-09` | Side panel/dashboard, analytics, pagination, export and deletion | Adopt core analytics; export later |
+| `MV-10` | Multi-recipient identity | Blocked until per-recipient delivery exists |
+| `MV-11` | Vendor read-only status adapters | Preserve |
+| `MV-12` | Review, isolated real-browser testing, deployment and credential continuity | Adopt, mandatory gate |
 
 ## Product rules
 
@@ -16,6 +35,7 @@ This document is the implementation contract for the Free Thread. It inventories
 - [ ] Store no email body on the Worker. Store only subject, recipients, send/schedule time, link destinations, tracking events, settings, and user-created templates.
 - [ ] Use real data and real actions. Do not ship sample records, fake analytics, disabled placeholder buttons, or controls that only look functional.
 - [ ] Keep Gmail's native editor, prompt, signature, quoted history, Send controls, formatting controls, focus, scrolling, and dialog dimensions intact.
+- [ ] Keep the existing read-only TrackMailBox and Mailsuite status adapters, with bounded selector tests and no vendor token/API access.
 - [ ] Fail closed when tracking or scheduling cannot be prepared. A failed extension action must never silently send or schedule with a false success state.
 - [ ] Treat image fetches as opens, with clear proxy/privacy limitations. Do not call them proof of reading.
 
@@ -23,12 +43,12 @@ This document is the implementation contract for the Free Thread. It inventories
 
 ### Browser action popup and account lifecycle
 
-- [ ] Header: logo, product name, action area, and logout button.
+- [ ] Header: logo, product name, action area, and logout button. **Mail View mapping:** Disconnect this browser/service action; it must clear only Mail View configuration after explicit confirmation. The default upgrade path keeps the existing connection.
 - [ ] Signed-out view: Welcome title, subtitle, error alert, Google sign-in button, checked policy agreement, Terms link, Privacy link.
 - [ ] Signed-in view: user avatar or initial, user name/email, Open Dashboard button, Open Gmail/Sent button, provider footer.
 - [ ] Logout confirmation: icon, title, explanatory text, destructive confirmation, Cancel.
 - [ ] Account state sync between extension popup, Gmail tabs, and website bridge.
-- [ ] Gmail-account mismatch detection with current Gmail account, linked account, Switch to linked account, Use this account instead, Logout, and Dismiss.
+- [ ] Gmail-account mismatch detection with current Gmail account, linked account, Switch to linked account, Use this account instead, Logout, and Dismiss. **Mail View decision:** a single-account private build must verify account ownership or suppress tracking in unrelated Gmail accounts; it must not invent account identity from a shared token.
 - [ ] Extension action badge states: signed out, active, tracking paused, and unread notification count.
 - [ ] Popup opening resets the unread notification count.
 - [ ] Context menu actions: Open Dashboard, Open Gmail, Toggle Tracking.
@@ -36,7 +56,7 @@ This document is the implementation contract for the Free Thread. It inventories
 - [ ] Install/update lifecycle: first-install state, version sync, initial login route, state restoration on Chrome startup.
 - [ ] Uninstall feedback URL, review-prompt state, and survey state exist in TrackMailBox. **Mail View decision:** exclude marketing/review/uninstall flows from the private extension.
 - [ ] Welcome tour and survey modal exist in TrackMailBox. **Mail View decision:** replace with a concise first-run setup/status explanation only if the service is unconfigured; never show it again after configuration.
-- [ ] Google OAuth and website auth bridge exist in TrackMailBox. **Mail View decision:** retain the current private `serviceConfig` authentication and do not introduce Google OAuth unless reliable multi-account tracking is approved later.
+- [ ] Google OAuth and website auth bridge exist in TrackMailBox. **Mail View decision:** retain the current private `serviceConfig` authentication and map OAuth/sign-out/mismatch/bridge surfaces to single-account isolation, explicit exclusions, or blocked capabilities. Do not add OAuth merely to make the UI look complete.
 
 ### Gmail header control
 
@@ -88,11 +108,12 @@ This document is the implementation contract for the Free Thread. It inventories
 ### Best Time calendar and Gmail scheduling
 
 - [ ] Centered 760×580 modal with backdrop; responsive variant for narrow viewports.
-- [ ] Header: Best Time to Send, Today, previous/next week, previous/next month, month/year, close.
+- [ ] Header: Best Time to Send, Today, previous/next week, month/year, close. TrackMailBox's shipped widget is week-based; Mail View's month-jump arrows are a documented product addition rather than a parity claim.
 - [ ] Summary chips: Trending, Scheduled count, Sent count.
 - [ ] Help/legend explaining historical intensity, suggested windows, scheduled chips and sent counts.
-- [ ] Region/time-zone selector and explicit current time zone.
+- [ ] Region selector for suggestion-score provenance, plus explicit detected browser GMT offset. TrackMailBox changes its backend regional suggestion matrix; it is not merely a display-time-zone selector. Mail View may add a separate display-time-zone control, labelled as an addition.
 - [ ] Seven-day × hourly grid with selectable future slots.
+- [ ] Sticky weekday/today headers, current-minute line, initial auto-scroll to the useful time range, week arrows, and the top three suggested hours for each weekday when the data source supports them.
 - [ ] Real sent/scheduled counts by slot and real historical-open intensity; honest empty/sparse state.
 - [ ] Dashboard action.
 - [ ] Native Gmail Schedule send integration for quick options and custom picker.
@@ -149,8 +170,9 @@ This document is the implementation contract for the Free Thread. It inventories
 - [ ] Metadata: recipient, subject, send/schedule time, user agent; optional device/client/location derivation.
 - [ ] Sender's email body is never stored.
 - [ ] Stable Gmail thread linking; pending-link timeout and reconciliation.
+- [ ] Scheduled cancellation/deletion matrix: open-thread Cancel send, selected multi-row toolbar cancel/delete, row-hover delete, `#` keyboard deletion in list/open thread, edit/reschedule re-association, and proof that unrelated tracking/jobs are never deleted.
 - [ ] Delete a message's tracking record and all dependent events/jobs.
-- [ ] Full history retained for the private account; explicit retention/deletion controls.
+- [ ] Full history retained for the private account; explicit retention/deletion controls. Legacy records that have summary first/last/count fields but no individual event rows must show observed totals without fabricating event timestamps.
 
 ### Real-time notifications and reliability
 
@@ -167,10 +189,10 @@ This document is the implementation contract for the Free Thread. It inventories
 
 ### Dashboard and analytics
 
-- [ ] Message list: recipient, subject, status, sent/scheduled time, open and click counts.
+- [ ] Message list: recipient, subject, status, sent/scheduled time, open and click counts, with stable cursor pagination beyond 1,000 records.
 - [ ] Search by recipient/subject; filters for opened, clicked, unopened, pending/scheduled and date range.
 - [ ] Per-message full activity timeline.
-- [ ] Daily open/click activity chart with exact values.
+- [ ] Daily open/click activity chart with exact values and server aggregates beyond 5,000 events.
 - [ ] Summary stats: tracked/sent, open rate, click rate, unique opens, total opens.
 - [ ] Period-over-period comparison.
 - [ ] Recipient/contact history.
@@ -193,26 +215,27 @@ This document is the implementation contract for the Free Thread. It inventories
 
 ### Core tracker features to adopt
 
-- [ ] Unlimited tracked emails.
+- [ ] No Mail View extension-imposed tracking quota. Document Cloudflare, D1, Resend, Gmail and recipient-client limits; do not market this as literally unlimited.
 - [ ] Single check for sent/tracked; double check for opened in Gmail Sent.
 - [ ] Open time/count and full history.
 - [ ] False/self-open prevention.
 - [ ] No promotional signature. Mail View already meets this by never adding one.
 - [ ] Per-message tracking on/off and global tracking on/off.
 - [ ] Schedule tracked mail.
-- [ ] Individual tracking in multi-recipient/group emails. **Missing architecture:** one shared pixel cannot identify the recipient; design per-recipient delivery or an explicitly supported limitation.
-- [ ] Real-time desktop open alerts.
-- [ ] First-open email alert.
-- [ ] Email alert for link clicks.
+- [ ] Individual tracking in multi-recipient/group emails. **Blocked:** a shared pixel may report message-level activity only and must never invent a recipient identity. This remains blocked until a real per-recipient delivery architecture exists.
+- [ ] Real-time desktop open alerts. TrackMailBox mode is every open; Mailsuite policies include first-open desktop/email alerts. Configure and test channel policies separately.
+- [ ] First-open email alert and first-open desktop policy, deduplicated by message and channel.
+- [ ] First-click email/desktop alert with an explicit policy: first click per message or first click per link. Choose one, document it, and test the deduplication key.
 - [ ] Follow-up reminders at user-selectable 24/48/72 hours.
 - [ ] Not-opened alert.
-- [ ] No-reply alert. **Missing architecture:** reliable detection requires Gmail reply/history access or an approved Gmail API scope.
+- [ ] No-reply alert. **Blocked:** reliable detection requires approved Gmail reply/history access. An open or click must not cancel a no-reply reminder.
 - [ ] Hot/Open Spike alert for multiple opens in a short window.
 - [ ] Old Conversation Revival alert when a previously quiet message is reopened.
 - [ ] Link tracking with per-link history and click notifications.
-- [ ] Old/opened/unopened Gmail filters and activity dashboard.
+- [ ] Opened/unopened outgoing tracked-mail filters and activity dashboard. Keep this distinct from Gmail's native unread filter.
 - [ ] Daily activity report; optional weekly/monthly summaries.
 - [ ] Notification preference dialog for desktop/email and each alert family.
+- [ ] Notification actions: Mute this conversation and Mute all for the selected event family, with reversible settings and clear scope.
 
 ### Mailsuite Gmail UI to adopt where it improves tracking
 
@@ -221,11 +244,13 @@ This document is the implementation contract for the Free Thread. It inventories
 - [ ] Compose Mail View button/menu with tracking toggle, link tracking, email notification and reminder settings.
 - [ ] Post-send nudge to monitor reply or add a follow-up reminder.
 - [ ] Notification preferences dialog.
+- [ ] Desktop notification variants observed in shipped strings/handlers: new email/reply, unknown recipient, and shared-link download. Adopt only variants backed by selected Mail View features; do not surface PDF/shared-link variants when document tracking is excluded.
 - [ ] Follow-up controls: not opened, no reply, preset 24/48/72, custom date/time, snooze, disable.
 - [ ] Schedule view/list/detail for tracked scheduled messages.
 - [ ] Activity feed in the extension panel with recent opens/clicks and View All.
 - [ ] Header actions: dashboard, help, enable toggle, plan/version information. Exclude upgrade/pay-now UI.
-- [ ] Filter unread/unopened action.
+- [ ] Filter unopened outgoing tracked mail action; do not label it as Gmail unread.
+- [ ] Tasks navigation/view exists in the shipped extension (`mt-tasks-view`, task navigation icon). **Decision:** defer pending live verification and a concrete tracker use case.
 
 ### Mailsuite features to evaluate later, not part of tracker parity
 
@@ -236,7 +261,7 @@ This document is the implementation contract for the Free Thread. It inventories
 - [ ] Contacts/lists Gmail navigation, search, profile UI, CSV/copy-paste/Google Sheets imports. Defer.
 - [ ] Mass email, campaigns, mail merge, personalization variables, recipient review, quotas, scheduling, bounce detection and custom unsubscribe. Exclude from this one-to-one tracker unless separately requested.
 - [ ] Self-organized CRM, privacy management, CRM auto-BCC and Zapier. Exclude unless separately requested.
-- [ ] PDF/document tracking, per-page time, secure sharing, access/expiry, tracked copies, custom watermark. Exclude unless separately requested.
+- [ ] PDF/document tracking, PDF-open alerts, per-page time, secure sharing, access/expiry, tracked copies and custom watermark. Exclude unless separately requested; suppress all corresponding alert UI.
 - [ ] PDF eSignature, Fill & Sign, signature requests and audit trails. Exclude.
 - [ ] Certified email. Exclude.
 - [ ] Polls and surveys in Gmail. Exclude.
@@ -269,8 +294,9 @@ The current source contains Worker open/click tracking, desktop open/click notif
 
 - [ ] Fix the real Gmail release blockers from the Astra audit before feature expansion: verified footer insertion, stable outer frame, quiet blank-recipient state, visible intercepted-send progress, draft-bound scheduling, signature/quoted-history preservation, recipient-safe record matching, scheduled-route refresh, compose teardown, verified header insertion and observer-loop control.
 - [ ] Replace synthetic fixture assumptions that required the Gmail dialog to grow or blank recipients to error.
-- [ ] Run a real signed-in Gmail visual gate after each milestone. Fixture success alone is insufficient.
-- [ ] Keep the Worker migration/deployment and extension reload paused until the release blocker has passed Astra review.
+- [ ] Run real signed-in Gmail gates in an isolated Chrome profile after each milestone. Fixture success alone is insufficient.
+- [ ] Use a staging Worker, staging D1 database, test API token, disposable Gmail sender/recipient and test email sink. Production Worker deployment and the user's installed extension reload remain paused until the final gate.
+- [ ] Record candidate commit/hash, extension ID/path, Chrome profile, Worker version and D1 migration set for every real-browser result.
 
 ## Execution milestones for the Free Thread
 
@@ -279,8 +305,9 @@ The current source contains Worker open/click tracking, desktop open/click notif
 - [ ] Implement every P1/P2 item in the Astra audit.
 - [ ] Add real-structure fixture variants: regular compose, narrow/docked compose, maximized compose, inline reply, pop-out, two drafts, signature, quoted reply, AI prompt, formatting bar, side panel, 100/125/150% zoom.
 - [ ] Assert unchanged outer dialog bounds, native Send/formatting hit targets, no overlap, editor focus/scroll preservation, single extension row, teardown cleanup.
+- [ ] Load the exact candidate in an isolated Chrome profile. Capture the extension-disabled baseline and candidate on the same draft configuration; assert native button centers with `elementsFromPoint`, prompt visibility and empty→recipient→empty transitions.
 - [ ] Hand off to Astra medium for code and screenshot review.
-- [ ] Conduct a read-only real Gmail layout inspection with the user-authorized test account. No send required.
+- [ ] Conduct a read-only real Gmail layout inspection with the authorized disposable test account. No send required.
 - [ ] Do not proceed until Astra marks the layout gate passed.
 
 ### M1 — Tracking identity and data correctness
@@ -290,13 +317,15 @@ The current source contains Worker open/click tracking, desktop open/click notif
 - [ ] Pixel pre-send/future-send suppression, self-open controls and explicit proxy caveats.
 - [ ] Final-link reconciliation at send.
 - [ ] Delete/cancel/Undo cleanup.
+- [ ] Test immediate recipient open during Gmail's Undo window, delayed/offline send-marker replay, rapid sends from two drafts, canceled sends, and cancel/reschedule from another session. Treat Gmail accepted/scheduled time, actual recipient delivery and Worker marker state as separate facts.
+- [ ] Preserve and test the existing read-only TrackMailBox and Mailsuite badge adapters.
 - [ ] Astra medium code audit plus Worker integration tests.
 
-### M2 — Exact TrackMailBox compose and header UI
+### M2 — TrackMailBox-equivalent compose and header behavior
 
 - [ ] Auto/manual modes, templates, pills, manual toolbar, header toggle panel, errors/toasts and all states above.
 - [ ] Calendar UI and native schedule integration.
-- [ ] Real Gmail matrix and pixel-level screenshot comparison against the reference visual tokens.
+- [ ] Real Gmail matrix and visual comparison for functional placement, spacing, responsive behavior and interaction states, using Mail View's original identity.
 - [ ] Astra medium visual approval.
 
 ### M3 — Full activity surfaces
@@ -304,24 +333,28 @@ The current source contains Worker open/click tracking, desktop open/click notif
 - [ ] Sent/Scheduled cells, thread View Activity, detail timeline, side-panel list/search/filters/date range.
 - [ ] Device/client/location parsing and privacy caveats.
 - [ ] Daily chart, summary stats, period comparison and recipient history.
+- [ ] Cursor pagination and aggregate queries beyond 1,000 messages and 5,000 events; legacy summary-only records must not gain invented timeline events.
 - [ ] Record deletion and retention controls.
 - [ ] Astra medium data/UI audit.
 
 ### M4 — Notifications and Mailsuite follow-up features
 
 - [ ] Desktop and email notification preference matrix.
+- [ ] Explicit event/channel policy matrix: every-open desktop, first-open desktop/email, first-click per message or per link, hot/revival, and deduplication keys.
 - [ ] Click email alerts.
 - [ ] 24/48/72/custom unopened reminders.
-- [ ] No-reply architecture decision and implementation only with approved Gmail access.
+- [ ] No-reply architecture decision and implementation only with approved Gmail access. Opening or clicking must cancel unopened reminders but preserve no-reply reminders until a qualifying reply is observed.
+- [ ] Mixed-event tests: open without reply, click without reply, intended recipient reply on the same thread, unrelated sender reply, retries after background restart, and simultaneous unopened/no-reply jobs.
 - [ ] Hot/Open Spike and Old Conversation Revival thresholds, deduplication and email/desktop delivery.
 - [ ] Daily report; optional weekly/monthly reports.
 - [ ] Post-send follow-up nudge and snooze/disable controls.
+- [ ] Mute this conversation and Mute all for an event family; test persistence and reversal.
 - [ ] Astra medium alert/retry/idempotency audit.
 
 ### M5 — Multi-recipient and advanced tracker parity
 
-- [ ] Decide and implement real per-recipient group tracking or visibly document the limitation.
-- [ ] Per-recipient events and notification identity.
+- [ ] Design and implement real per-recipient delivery before changing `MV-10` from blocked. A documented limitation leaves the capability blocked, not complete.
+- [ ] Per-recipient events and notification identity only after delivery identity is technically established.
 - [ ] Tracked buttons and optional custom tracking domain design.
 - [ ] Astra medium privacy/security review.
 
@@ -332,6 +365,7 @@ The current source contains Worker open/click tracking, desktop open/click notif
 - [ ] Extension syntax/manifest checks pass.
 - [ ] Headless regression suite passes without assertions that encode broken layout.
 - [ ] Real Gmail visual matrix passes on current Chrome/Gmail.
+- [ ] Test candidate in isolated profile/staging service first; compare extension-disabled baseline and candidate under identical conditions. Production remains untouched until approval.
 - [ ] Authorized test sends: standard, keyboard, Send+Archive, Undo, native schedule and Best Time schedule. Verify recipient-side open/click, email alerts and reminders with disposable accounts.
 - [ ] Astra medium final independent audit with findings resolved.
 - [ ] Apply remote migrations, deploy Worker, reload existing unpacked extension. Preserve `serviceConfig`; never regenerate/resave the API token.
@@ -346,8 +380,8 @@ Every milestone ends with this sequence:
 3. A fresh `gpt-6.2-astra` subagent at medium reasoning independently audits code and screenshots.
 4. The Free Thread fixes every P0/P1 finding and reruns checks.
 5. Astra reviews the revision.
-6. For Gmail UI milestones, inspect the real signed-in Gmail layout at regular/narrow/maximized widths and 100/125/150% zoom. No completion claim is allowed from synthetic fixtures alone.
-7. Commit only after the gate passes. Deploy/reload only after the final release gate.
+6. For Gmail UI milestones, load the candidate in the isolated test profile and inspect regular/narrow/maximized widths, side panel open/closed, inline reply/pop-out, two drafts, signature/quoted history and 100/125/150% zoom. Capture baseline/candidate screenshots, geometry and native hit tests. No completion claim is allowed from synthetic fixtures alone.
+7. Commit only after the gate passes. Deploy/reload production only after the final release gate.
 
 ## Required reporting format from the Free Thread
 
