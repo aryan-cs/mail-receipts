@@ -363,14 +363,18 @@
 .mail-view-own-badge[data-state="untracked"]{color:var(--mv-on-mute);cursor:default}
 .mail-view-own-badge[data-state="tracked"]{color:var(--mv-on-dim)}
 .mail-view-own-badge[data-state="tracked"]:hover,.mail-view-own-badge[data-state="opened"]:hover,.mail-view-own-badge[data-state="clicked"]:hover,.mail-view-own-badge[data-state="unopened"]:hover{background:var(--mv-surface)}
-.mail-view-own-check{width:24px;height:24px;flex:0 0 auto;fill:currentColor;display:block}
+.mail-view-own-check{width:20px;height:20px;flex:0 0 auto;fill:currentColor;display:block}
+.mail-view-own-cell .mail-view-own-badge .mail-view-own-check{width:18px!important;height:18px!important}
+.mail-view-own-cell .mail-view-own-badge[data-checks="mixed"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
 .mail-view-own-check .mv-check-green{fill:var(--mv-green)}
 .mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
-.mail-view-own-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.mail-view-own-visually-hidden{display:none}
 .mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:6px}
 .mail-view-own-stats-badge .mail-view-own-check{width:20px;height:20px}
-.mail-view-own-cell{white-space:nowrap;padding:6px 4px;vertical-align:middle}
+.mail-view-own-cell{white-space:nowrap;padding:0 2px;vertical-align:middle;line-height:0}
+.mail-view-own-inline-cell{display:inline-flex;align-items:center;justify-content:center;margin-right:4px;vertical-align:middle;line-height:0;padding:0;transform:translateY(-7px)}
+.mail-view-own-cell .mail-view-own-badge{width:24px;height:24px;min-width:24px}
 .mail-view-own-cell .mail-view-own-badge{margin-right:0}
 .mail-view-own-overlay{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif}
 .mail-view-own-panel{background:var(--mv-bg);color:var(--mv-on);width:90%;max-width:560px;max-height:80vh;overflow:auto;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55)}
@@ -468,17 +472,17 @@
       svg.append(path);
     };
     if (checks === "question" || state === "untracked") {
-      addPath(QUESTION_MARK_PATH, "mv-check-current");
+      addPath(QUESTION_MARK_PATH, "mv-check-current", "translate(12 12) scale(0.82) translate(-12 -12)");
     } else if (checks === "schedule" || state === "tracked") {
-      addPath(SCHEDULE_PATH, "mv-check-current");
+      addPath(SCHEDULE_PATH, "mv-check-current", "translate(12 12) scale(0.82) translate(-12 -12)");
     } else if (state === "unopened") {
-      // One grey check behind one green check: sent, but not opened yet.
-      addPath(DONE_PATH, "mv-check-muted", "translate(-3 0)");
-      addPath(DONE_PATH, "mv-check-green", "translate(3 0)");
+      // Green check on the left, grey check behind it on the right: sent, but not opened yet.
+      addPath(DONE_PATH, "mv-check-muted", "translate(12 12) scale(1.1) translate(-12 -12) translate(2.4 0)");
+      addPath(DONE_PATH, "mv-check-green", "translate(12 12) scale(1.1) translate(-12 -12) translate(-2.4 0)");
     } else {
       // Opened or clicked: both checks green.
-      addPath(DONE_PATH, "mv-check-green", "translate(-3 0)");
-      addPath(DONE_PATH, "mv-check-green", "translate(3 0)");
+      addPath(DONE_PATH, "mv-check-green", "translate(12 12) scale(1.1) translate(-12 -12) translate(-2.4 0)");
+      addPath(DONE_PATH, "mv-check-green", "translate(12 12) scale(1.1) translate(-12 -12) translate(2.4 0)");
     }
     return svg;
   }
@@ -662,12 +666,19 @@
       const signature = kind + "|" + (record ? record.id : "none") + "|" + badgeInfo.state + "|" + badgeInfo.label + "|" + (badgeInfo.checks || "double");
       const existingCell = row.querySelector(".mail-view-own-cell");
       const existing = existingCell ? existingCell.querySelector(".mail-view-own-badge") : null;
-      if (existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
+      const recipientEl = row.querySelector(".yW, [email]");
+      const recipientCell = recipientEl ? recipientEl.closest("td, th") : null;
+      const placedInline = Boolean(existingCell && recipientCell && (
+        (existingCell.nextElementSibling === recipientEl && (existingCell.parentNode === recipientCell || existingCell.parentNode === recipientEl.parentNode)) ||
+        (recipientEl === recipientCell && existingCell.parentNode === recipientCell && !existingCell.previousElementSibling)
+      ));
+      const placedByRecipient = !recipientCell || placedInline;
+      if (placedByRecipient && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
       if (existingCell) existingCell.remove();
       const dateCell = row.querySelector(".xW");
       const cellTag = dateCell && dateCell.tagName === "TD" ? "td" : (row.querySelector("td") ? "td" : "div");
-      const ownCell = document.createElement(cellTag);
-      ownCell.className = "mail-view-own-cell";
+      const ownCell = document.createElement(recipientCell ? "span" : cellTag);
+      ownCell.className = recipientCell ? "mail-view-own-cell mail-view-own-inline-cell" : "mail-view-own-cell";
       let badgeEl;
       if (record) {
         badgeEl = document.createElement("button");
@@ -691,9 +702,37 @@
       const hiddenLabel = ownEl("span", "mail-view-own-visually-hidden", badgeInfo.label);
       badgeEl.replaceChildren(ownCheckSvg(badgeEl.dataset.checks, badgeInfo.state), hiddenLabel);
       ownCell.appendChild(badgeEl);
-      if (dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
+      // Sit inline inside the recipient cell, right before the "To:" text, so the
+      // icon shares the text line box in tall Gmail rows instead of centering in
+      // the row. Fall back to a cell before the date only when Gmail gives us no
+      // recognizable recipient cell.
+      if (recipientCell && recipientEl === recipientCell) recipientCell.insertBefore(ownCell, recipientCell.firstChild);
+      else if (recipientCell && recipientEl && recipientEl.parentNode === recipientCell) recipientCell.insertBefore(ownCell, recipientEl);
+      else if (recipientEl && recipientEl.parentNode) recipientEl.parentNode.insertBefore(ownCell, recipientEl);
+      else if (recipientCell) recipientCell.insertBefore(ownCell, recipientCell.firstChild);
+      else if (dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
       else if (dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
       else row.appendChild(ownCell);
+      // Align the glyph center to the recipient line, not the full row height.
+      // Gmail rows with attachments are two lines tall, so middle alignment
+      // would drop the icon below the star and checkbox line.
+      try {
+        const recEl = recipientCell ? recipientCell.querySelector(".yW, [email]") : null;
+        if (recEl && badgeEl.isConnected) {
+          const range = document.createRange();
+          range.selectNodeContents(recEl);
+          const rr = range.getBoundingClientRect();
+          const br = badgeEl.getBoundingClientRect();
+          if (rr.height > 0 && br.height > 0) {
+            const delta = (rr.top + rr.height / 2) - (br.top + br.height / 2);
+            if (Math.abs(delta) > 0.5) {
+              const curPad = parseFloat(getComputedStyle(ownCell).paddingTop) || 0;
+              ownCell.style.verticalAlign = "top";
+              ownCell.style.paddingTop = Math.max(0, curPad + delta) + "px";
+            }
+          }
+        }
+      } catch (_) {}
     }
   }
 
