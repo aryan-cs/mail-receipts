@@ -18,7 +18,6 @@
     mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline>',
     check: '<polyline points="20 6 9 17 4 12"></polyline>',
     alert: '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>',
-    link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>',
     calendar: '<rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line>',
     clock: '<circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>',
     loader: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83 2.83M16.24 7.76l2.83 2.83"></path>',
@@ -27,12 +26,17 @@
 
   const MAILBOX_PATH = "M6 14V10H4Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20H20Q20 20 20 20Q20 20 20 20V10Q20 10 20 10Q20 10 20 10H10V8H20Q20.825 8 21.413 8.587Q22 9.175 22 10V20Q22 20.825 21.413 21.413Q20.825 22 20 22H4Q3.175 22 2.588 21.413Q2 20.825 2 20V10Q2 9.175 2.588 8.587Q3.175 8 4 8H6V2H14V6H8V14ZM4 10V14V10Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20Q4 20 4 20Q4 20 4 20V10Q4 10 4 10Q4 10 4 10Z";
 
+  const WEB_TRAFFIC_PATH = "M2 12L2 10L5 10L5 12ZM5.4 17.55L4 16.1L6.1 14L7.55 15.4ZM6.1 8L4 5.9L5.4 4.45L7.55 6.6ZM18 20L13.25 15.25L12 19L9 9L19 12L15.3 13.3L20 18ZM10 6L10 3L12 3L12 6ZM15.9 8L14.45 6.6L16.6 4.45L18 5.85Z";
+  const RECEIPT_LONG_PATH = "M6 22Q4.75 22 3.88 21.12Q3 20.25 3 19V16H6V2L7.5 3.5L9 2L10.5 3.5L12 2L13.5 3.5L15 2L16.5 3.5L18 2L19.5 3.5L21 2V19Q21 20.25 20.12 21.12Q19.25 22 18 22ZM18 20Q18.43 20 18.71 19.71Q19 19.43 19 19V5H8V16H17V19Q17 19.43 17.29 19.71Q17.57 20 18 20ZM9 9V7H15V9ZM9 12V10H15V12ZM17 9Q16.57 9 16.29 8.71Q16 8.43 16 8Q16 7.58 16.29 7.29Q16.57 7 17 7Q17.43 7 17.71 7.29Q18 7.58 18 8Q18 8.43 17.71 8.71Q17.43 9 17 9ZM17 12Q16.57 12 16.29 11.71Q16 11.43 16 11Q16 10.57 16.29 10.29Q16.57 10 17 10Q17.43 10 17.71 10.29Q18 10.57 18 11Q18 11.43 17.71 11.71Q17.43 12 17 12ZM6 20H15V18H5V19Q5 19.43 5.29 19.71Q5.58 20 6 20ZM5 20Q5 20 5 19.71Q5 19.43 5 19V18V20Z";
+  const RECEIPT_LONG_OFF_PATH = "M20.48 23.3L19 21.82Q18.75 21.9 18.51 21.95Q18.27 22 18 22H6Q4.75 22 3.88 21.12Q3 20.25 3 19V16H6V8.82L0.68 3.5L2.1 2.08L21.9 21.88ZM6 20H17.18L15.18 18H5V19Q5 19.43 5.29 19.71Q5.58 20 6 20ZM21 18.18L19 16.18V5H7.83L6 3.17V2L7.5 3.5L9 2L10.5 3.5L12 2L13.5 3.5L15 2L16.5 3.5L18 2L19.5 3.5L21 2ZM8 16H13.18L8 10.82ZM11.88 9L9.88 7H15V9ZM14.88 12L12.88 10H15V12ZM17 12Q16.57 12 16.29 11.71Q16 11.43 16 11Q16 10.57 16.29 10.29Q16.57 10 17 10Q17.43 10 17.71 10.29Q18 10.57 18 11Q18 11.43 17.71 11.71Q17.43 12 17 12ZM17 9Q16.57 9 16.29 8.71Q16 8.43 16 8Q16 7.58 16.29 7.29Q16.57 7 17 7Q17.43 7 17.71 7.29Q18 7.58 18 8Q18 8.43 17.71 8.71Q17.43 9 17 9ZM5 20Q5 20 5 19.71Q5 19.43 5 19V18V20Z";
+
   function svgIcon(name, size) {
     const span = document.createElement("span");
     span.className = "mail-view-icon";
     span.setAttribute("aria-hidden", "true");
-    if (name === "mailbox") {
-      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + MAILBOX_PATH + '"/></svg>';
+    if (name === "mailbox" || name === "webtraffic" || name === "receipt" || name === "receiptoff") {
+      const iconPath = name === "mailbox" ? MAILBOX_PATH : name === "webtraffic" ? WEB_TRAFFIC_PATH : name === "receipt" ? RECEIPT_LONG_PATH : RECEIPT_LONG_OFF_PATH;
+      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + iconPath + '"/></svg>';
     } else {
       span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
     }
@@ -84,13 +88,14 @@
     const style = document.createElement("style");
     style.id = "mail-view-compose-styles";
     style.textContent = [
-      ".mail-view-compose-ui,.mail-view-controls-row-inline,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
-      "@media (prefers-color-scheme: dark){.mail-view-compose-ui,.mail-view-controls-row-inline,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}",
+      ".mail-view-compose-ui,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
+      "@media (prefers-color-scheme: dark){.mail-view-compose-ui,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}",
+      ".mail-view-compose-ui.mv-force-light,.mail-view-calendar.mv-force-light{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
+      ".mail-view-compose-ui.mv-force-dark,.mail-view-calendar.mv-force-dark{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}",
       ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:var(--mv-on)}",
       ".mail-view-compose-ui .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
       ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
-      ".mail-view-controls-row-inline{display:inline-flex;flex:0 1 auto;min-width:0;width:auto;max-width:100%;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin:0 0 0 4px;padding:0;float:right;vertical-align:top}",
-      ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
       ".mail-view-pill .mv-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--mv-on-mute);transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
@@ -100,22 +105,12 @@
       ".mail-view-pill[data-enabled='true'] .mv-dot{background:var(--mv-on-primary-container)}",
       ".mail-view-pill[data-disabled='true'] input{cursor:default}",
       ".mail-view-pill[data-disabled='true']{opacity:.55;cursor:default}",
-      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill .mv-opens-icon{display:none}",
-      ".mail-view-controls-row-inline .mail-view-pill{width:36px;height:36px;min-height:36px;padding:0;justify-content:center;gap:0;border-radius:10px;background:transparent;color:var(--mv-on-dim)}",
-      ".mail-view-controls-row-inline .mail-view-pill[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
-      ".mail-view-controls-row-inline .mail-view-pill[data-enabled='true']:hover{background:var(--mv-surface-2);color:var(--mv-on-primary-container)}",
-      ".mail-view-controls-row-inline .mail-view-pill[data-enabled='false']:hover{background:rgba(60,64,67,.08);color:var(--mv-on)}",
-      "@media (prefers-color-scheme: dark){.mail-view-controls-row-inline .mail-view-pill[data-enabled='false']:hover{background:rgba(255,255,255,.12)}}",
-      ".mail-view-controls-row-inline .mail-view-pill .mv-dot{display:none}",
-      ".mail-view-controls-row-inline .mail-view-pill .mv-opens-icon{display:inline-flex}",
-      ".mail-view-controls-row-inline .mail-view-pill>span:last-child{display:none}",
-      ".mail-view-controls-row-inline .mail-view-best-pill{width:36px;height:36px;min-height:36px;padding:0;justify-content:center;gap:0;border-radius:10px;background:transparent;color:var(--mv-on-dim)}",
-      ".mail-view-controls-row-inline .mail-view-best-pill:hover{background:rgba(60,64,67,.08);color:var(--mv-on)}",
-      "@media (prefers-color-scheme: dark){.mail-view-controls-row-inline .mail-view-best-pill:hover{background:rgba(255,255,255,.12)}}",
-      ".mail-view-controls-row-inline .mail-view-best-pill .mail-view-best-label{display:none}",
+      ".mail-view-pill-opens[data-enabled='true'] .mv-receipt-off{display:none}",
+      ".mail-view-pill-opens[data-enabled='false'] .mv-receipt-on{display:none}",
       ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:12px 16px;margin:8px 0;background:var(--mv-surface);border:none;border-radius:28px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-bar[data-state='enabled']{background:var(--mv-surface)}",
       ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
@@ -162,10 +157,10 @@
       ".mail-view-best-status{padding:8px 16px;font-size:11px;line-height:1.4;color:var(--mv-on-dim)}",
       ".mail-view-best-status-error{color:var(--mv-error)}",
       ".mail-view-best-foot{padding:10px 16px 14px;font-size:11px;color:var(--mv-on-mute);line-height:1.4}",
-      ".mail-view-state-actions .mail-view-best-barbtn{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface-2);color:var(--mv-on);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-actions .mail-view-best-barbtn{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface-2);color:var(--mv-on);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-actions .mail-view-best-barbtn:hover{background:var(--mv-surface)}",
       ".mail-view-state-actions .mail-view-best-barbtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-surface),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-state-actions .mail-view-pill-links{border-radius:999px;padding:0 14px;height:36px;min-height:36px;background:transparent;color:var(--mv-on-dim)}",
+      ".mail-view-state-actions .mail-view-pill-links{border-radius:999px;padding:0 14px;height:40px;min-height:40px;background:transparent;color:var(--mv-on-dim)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']:hover{background:var(--mv-surface-2)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
@@ -509,51 +504,34 @@
     return { group, mountParent, before: group, table: false };
   }
 
-  function resolveInlineHost(state) {
-    const group = resolveNativeActionGroup(state);
-    if (!group) return null;
-    let host = group;
-    const tag = host.tagName;
-    if (tag === "TR" || tag === "TBODY" || tag === "THEAD" || tag === "TFOOT" || tag === "TABLE") {
-      const cell = Array.from(host.querySelectorAll("td, th")).find((candidate) =>
-        candidate.contains(state.sendButton) && !candidate.contains(state.editor));
-      if (!cell) return null;
-      host = cell;
+  function ensureControlsInWrapper(state) {
+    const row = state.controlsRow;
+    if (!row || !state.wrapper) return false;
+    if (row.parentElement !== state.wrapper) {
+      state.wrapper.insertBefore(row, state.bar || null);
+      if (state.stats) state.stats.rowMoves += 1;
     }
-    if (!host.isConnected || host === state.editor || host.contains(state.editor)) return null;
-    if (containsPromptText(host)) return null;
-    if (host.closest('button, a, [role="button"], [role="menu"], [role="menuitem"], input, textarea, select, label')) return null;
-    if (host.classList && host.classList.contains(CONTROL_CLASS)) return null;
-    let display = "";
-    try { display = getComputedStyle(host).display; } catch (_) { return null; }
-    if (display === "none") return null;
-    const allowed = ["flex", "inline-flex", "block", "table-cell", "inline-block", "list-item", "flow-root"];
-    if (!allowed.includes(display)) return null;
-    return host;
+    return true;
   }
 
-  function ensureInlineOrFallback(state) {
-    const host = resolveInlineHost(state);
-    const row = state.controlsRow;
-    if (!row) return false;
-    if (host) {
-      if (row.parentElement !== host) {
-        state.inlineBaseHeight = host.getBoundingClientRect().height || 0;
-        host.appendChild(row);
-      }
-      row.classList.add("mail-view-controls-row-inline");
-      state.inlineHost = host;
-      return true;
+  function pinnedMountValid(state) {
+    if (!state || !state.wrapper || !state.wrapper.isConnected) return false;
+    if (!state.mountedParent || !state.mountedParent.isConnected) return false;
+    if (state.mountedTableHost) {
+      const host = state.tableHost || state.mountedTableHost;
+      if (!host || !host.isConnected || host.parentNode !== state.mountedParent) return false;
+      const cell = host.firstElementChild;
+      return Boolean(cell && state.wrapper.parentNode === cell);
     }
-    state.inlineHost = null;
-    state.inlineBaseHeight = 0;
-    row.classList.remove("mail-view-controls-row-inline");
-    if (row.parentElement !== state.wrapper) state.wrapper.insertBefore(row, state.bar || null);
-    return false;
+    if (state.wrapper.parentNode !== state.mountedParent) return false;
+    const before = state.mountedBefore;
+    if (!before || !before.isConnected || before.parentNode !== state.mountedParent) return false;
+    return true;
   }
 
   function mountWrapper(state, mount) {
     const wrapper = state.wrapper;
+    let moved = false;
     if (mount.table) {
       let host = state.tableHost;
       if (!host || !host.isConnected || host.parentNode !== mount.mountParent) {
@@ -565,27 +543,28 @@
         host.appendChild(cell);
         mount.mountParent.insertBefore(host, mount.before);
         state.tableHost = host;
+        moved = true;
       }
       const cell = state.tableHost.firstElementChild;
-      if (cell && wrapper.parentNode !== cell) cell.appendChild(wrapper);
+      if (cell && wrapper.parentNode !== cell) { cell.appendChild(wrapper); moved = true; }
     } else {
       if (state.tableHost) { state.tableHost.remove(); state.tableHost = null; }
-      if (wrapper.parentNode !== mount.mountParent || wrapper.nextSibling !== mount.before) {
+      if (wrapper.parentNode !== mount.mountParent) {
         mount.mountParent.insertBefore(wrapper, mount.before);
+        moved = true;
       }
     }
+    if (moved && state.stats) state.stats.mounts += 1;
+    state.mountedParent = mount.mountParent;
+    state.mountedBefore = mount.before;
+    state.mountedTableHost = mount.table ? state.tableHost : null;
     state.mountInfo = mount;
   }
 
   function ensureWrapperMounted(state) {
+    if (pinnedMountValid(state)) return state.mountInfo;
     const mount = resolveMount(state);
     if (!mount) return null;
-    const expectedParent = mount.table ? (state.tableHost && state.tableHost.isConnected ? state.tableHost.firstElementChild : null) : mount.mountParent;
-    if (state.wrapper.isConnected && expectedParent && state.wrapper.parentNode === expectedParent &&
-        (mount.table || state.wrapper.nextSibling === mount.before)) {
-      state.mountInfo = mount;
-      return mount;
-    }
     mountWrapper(state, mount);
     return mount;
   }
@@ -648,7 +627,7 @@
     const base = parseFloat(element.dataset[baseKey] || String(parsed));
     const effectiveBase = Number.isFinite(base) ? base : parsed;
     const want = Math.max(min, effectiveBase + delta) + "px";
-    element.dataset[mineKey] = want;
+    if (element.dataset[mineKey] !== want) element.dataset[mineKey] = want;
     if (!state.fitter.tracked.has(element)) state.fitter.tracked.set(element, new Set());
     state.fitter.tracked.get(element).add(prop);
     if (cur !== want) element.style[prop] = want;
@@ -669,11 +648,6 @@
     if (state.bar && state.bar.parentElement === state.wrapper) total += outerHeightOf(state.bar);
     if (state.presenceNotice && state.presenceNotice.parentElement === state.wrapper) total += outerHeightOf(state.presenceNotice);
     if (state.controlsRow && state.controlsRow.parentElement === state.wrapper) total += outerHeightOf(state.controlsRow);
-    if (state.controlsRow && state.inlineHost && state.controlsRow.parentElement === state.inlineHost && state.inlineHost.isConnected) {
-      const hostHeight = state.inlineHost.getBoundingClientRect().height;
-      const base = state.inlineBaseHeight || state.sendButton?.getBoundingClientRect().height || 36;
-      total += Math.max(0, hostHeight - base);
-    }
     return total;
   }
 
@@ -762,7 +736,7 @@
     }
     if (typeof ResizeObserver !== "undefined") {
       fitter.resizeObserver = new ResizeObserver(() => scheduleFit(state));
-      for (const row of [state.controlsRow, state.bar, state.wrapper, state.inlineHost]) {
+      for (const row of [state.controlsRow, state.bar, state.wrapper]) {
         if (row) { try { fitter.resizeObserver.observe(row); } catch (_) {} }
       }
     }
@@ -773,27 +747,64 @@
     scheduleFit(state);
   }
 
+  function parseLuminance(bg) {
+    if (!bg) return null;
+    const match = String(bg).match(/rgba?\(\s*([0-9.]+)[, ]+([0-9.]+)[, ]+([0-9.]+)(?:[, /]+([0-9.]+))?\s*\)/);
+    if (!match) return null;
+    const alpha = match[4] === undefined ? 1 : parseFloat(match[4]);
+    if (!Number.isFinite(alpha) || alpha < 0.05) return null;
+    const r = parseFloat(match[1]) / 255;
+    const g = parseFloat(match[2]) / 255;
+    const b = parseFloat(match[3]) / 255;
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  }
+
+  function updatePopupTheme(state) {
+    if (!state.wrapper || !state.root) return;
+    let node = state.root;
+    let light = null;
+    let guard = 0;
+    while (node && guard < 8) {
+      guard += 1;
+      try {
+        const lum = parseLuminance(getComputedStyle(node).backgroundColor);
+        if (lum !== null) { light = lum > 0.55; break; }
+      } catch (_) { break; }
+      node = node.parentElement;
+    }
+    if (light === null || light === state.popupLight) return;
+    state.popupLight = light;
+    const wantLight = light ? "mv-force-light" : "mv-force-dark";
+    const wantDark = light ? "mv-force-dark" : "mv-force-light";
+    if (!state.wrapper.classList.contains(wantLight)) state.wrapper.classList.add(wantLight);
+    if (state.wrapper.classList.contains(wantDark)) state.wrapper.classList.remove(wantDark);
+  }
+
   function renderComposeUI(state) {
     if (!state.wrapper.isConnected) return;
     const off = globalIsOff();
     const conflict = activeTrackerReason(state);
     const opensEnabled = Boolean(state.checkbox.checked && !off);
     const linksShown = Boolean(opensEnabled && effectiveLinkPref(state));
-    state.checkbox.checked = Boolean(state.checkbox.checked && !off);
+    const nextChecked = Boolean(state.checkbox.checked && !off);
+    if (state.checkbox.checked !== nextChecked) state.checkbox.checked = nextChecked;
     const controlsDisabled = off || Boolean(conflict);
-    state.checkbox.disabled = controlsDisabled;
-    state.linksCheckbox.disabled = controlsDisabled;
-    state.opensPill.dataset.enabled = String(opensEnabled);
-    state.opensPill.dataset.disabled = String(controlsDisabled);
-    state.opensPill.title = off
+    if (state.checkbox.disabled !== controlsDisabled) state.checkbox.disabled = controlsDisabled;
+    if (state.linksCheckbox.disabled !== controlsDisabled) state.linksCheckbox.disabled = controlsDisabled;
+    if (state.opensPill.dataset.enabled !== String(opensEnabled)) state.opensPill.dataset.enabled = String(opensEnabled);
+    if (state.opensPill.dataset.disabled !== String(controlsDisabled)) state.opensPill.dataset.disabled = String(controlsDisabled);
+    const opensTitle = off
       ? "Tracking is off. Turn it on to enable tracking."
       : opensEnabled ? "Tracking email opens. Click to disable for this message." : "Email open tracking off. Click to enable.";
-    state.linksCheckbox.checked = linksShown;
-    state.linksPill.dataset.enabled = String(linksShown);
-    state.linksPill.dataset.disabled = String(controlsDisabled);
-    state.linksPill.title = linksShown
+    if (state.opensPill.title !== opensTitle) state.opensPill.title = opensTitle;
+    if (state.linksCheckbox.checked !== linksShown) state.linksCheckbox.checked = linksShown;
+    if (state.linksPill.dataset.enabled !== String(linksShown)) state.linksPill.dataset.enabled = String(linksShown);
+    if (state.linksPill.dataset.disabled !== String(controlsDisabled)) state.linksPill.dataset.disabled = String(controlsDisabled);
+    const linksTitle = linksShown
       ? "Link tracking on. Click to disable."
       : "Link tracking off. Click to enable.";
+    if (state.linksPill.title !== linksTitle) state.linksPill.title = linksTitle;
+    updatePopupTheme(state);
 
     let mode = "manual";
     let title = "Ready to track";
@@ -856,7 +867,7 @@
       iconName = "mailbox";
       actionVisible = false;
     }
-    state.bar.dataset.state = mode;
+    if (state.bar.dataset.state !== mode) state.bar.dataset.state = mode;
     const renderKey = mode + "|" + iconName;
     if (state.barRenderKey !== renderKey) {
       state.barRenderKey = renderKey;
@@ -865,16 +876,17 @@
       spin.appendChild(svgIcon(iconName, mode === "preparing" ? 18 : 22));
       state.stateIcon.replaceChildren(spin);
     }
-    state.stateTitle.textContent = title;
-    state.stateDesc.textContent = desc;
+    if (state.stateTitle.textContent !== title) state.stateTitle.textContent = title;
+    if (state.stateDesc.textContent !== desc) state.stateDesc.textContent = desc;
     const isManual = manualMode();
-    if (state.opensPill) state.opensPill.style.display = "";
+    if (state.opensPill && state.opensPill.style.display !== "") state.opensPill.style.display = "";
     const showBar = isManual || mode === "error" || Boolean(state.sendIntercepted);
-    state.bar.style.display = showBar ? "" : "none";
-    state.bar.dataset.manual = String(isManual);
+    const barDisplay = showBar ? "" : "none";
+    if (state.bar.style.display !== barDisplay) state.bar.style.display = barDisplay;
+    if (state.bar.dataset.manual !== String(isManual)) state.bar.dataset.manual = String(isManual);
     if (isManual && state.stateActions) {
       if (state.bestButton) {
-        state.bestButton.classList.add("mail-view-best-barbtn");
+        if (!state.bestButton.classList.contains("mail-view-best-barbtn")) state.bestButton.classList.add("mail-view-best-barbtn");
         if (state.stateActions.firstChild !== state.bestButton) state.stateActions.insertBefore(state.bestButton, state.stateAction);
       }
       if (state.linksPill && state.stateActions.lastChild !== state.linksPill) state.stateActions.appendChild(state.linksPill);
@@ -882,12 +894,12 @@
         state.stateActions.insertBefore(state.stateAction, state.linksPill);
       }
     } else if (state.controlsRow) {
-      if (state.bestButton) state.bestButton.classList.remove("mail-view-best-barbtn");
+      if (state.bestButton && state.bestButton.classList.contains("mail-view-best-barbtn")) state.bestButton.classList.remove("mail-view-best-barbtn");
       if (state.linksPill && state.linksPill.parentElement !== state.controlsRow) state.controlsRow.appendChild(state.linksPill);
       if (state.bestButton && state.bestButton.parentElement !== state.controlsRow) state.controlsRow.appendChild(state.bestButton);
     }
-    state.stateAction.hidden = !actionVisible;
-    state.stateAction.disabled = actionDisabled;
+    if (state.stateAction.hidden !== !actionVisible) state.stateAction.hidden = !actionVisible;
+    if (state.stateAction.disabled !== actionDisabled) state.stateAction.disabled = actionDisabled;
     if (!state.stateActionLabel || state.stateActionLabel.textContent !== actionText) {
       state.stateAction.replaceChildren(svgIcon("check", 16), document.createTextNode(actionText));
       state.stateActionLabel = state.stateAction.childNodes[1] || state.stateActionLabel;
@@ -1827,12 +1839,14 @@
     input.setAttribute("role", "switch");
     label.appendChild(input);
     if (kind === "opens") {
-      label.appendChild(el("span", "mv-dot"));
-      const mailboxIcon = svgIcon("mailbox", 20);
-      mailboxIcon.classList.add("mv-opens-icon");
-      label.appendChild(mailboxIcon);
+      const receiptOn = svgIcon("receipt", 20);
+      receiptOn.classList.add("mv-receipt-on");
+      label.appendChild(receiptOn);
+      const receiptOff = svgIcon("receiptoff", 20);
+      receiptOff.classList.add("mv-receipt-off");
+      label.appendChild(receiptOff);
     } else {
-      const iconSpan = svgIcon("link", 20);
+      const iconSpan = svgIcon("webtraffic", 20);
       label.appendChild(iconSpan);
     }
     label.appendChild(el("span", "", kind === "opens" ? "Track Opens" : "Track Links"));
@@ -1898,8 +1912,11 @@
       fitter: null,
       tableHost: null,
       mountInfo: null,
-      inlineHost: null,
-      inlineBaseHeight: 0,
+      mountedParent: null,
+      mountedBefore: null,
+      mountedTableHost: null,
+      popupLight: null,
+      stats: { mounts: 0, rowMoves: 0, scans: 0 },
       awaitingScheduleAt: null,
       pendingScheduleExpectation: null,
       scopedInputBindings: [],
@@ -1921,6 +1938,7 @@
       bestKeyHandler: null,
       pendingScheduledAt: null
     };
+    wrapper.__mvStats = state.stats;
 
     const opensPill = makePill(state, "opens");
     const linksPill = makePill(state, "links");
@@ -1992,7 +2010,7 @@
       // Footer changed between preflight and mount; inject nothing.
       return null;
     }
-    ensureInlineOrFallback(state);
+    ensureControlsInWrapper(state);
     statesByRoot.set(root, state);
     liveStates.add(state);
     liveByDraftKey.set(state.draftKey, state);
@@ -2083,6 +2101,7 @@
   }
 
   function scanComposers() {
+    for (const liveState of liveStates) { if (liveState.stats) liveState.stats.scans += 1; }
     pruneAwaitingSchedules();
     tagPendingScheduleUI();
     const editors = document.querySelectorAll('.Am.Al.editable.LW-avf[contenteditable="true"], [role="textbox"][contenteditable="true"]');
@@ -2107,39 +2126,24 @@
         existing.tableHost = null;
         const mount = ensureWrapperMounted(existing);
         if (!mount) { disposeComposeState(existing); continue; }
-        ensureInlineOrFallback(existing);
+        ensureControlsInWrapper(existing);
         setupFitter(existing);
       } else if (!existing.wrapper.isConnected) {
         teardownFitter(existing);
         const mount = ensureWrapperMounted(existing);
         if (!mount) { disposeComposeState(existing); continue; }
-        ensureInlineOrFallback(existing);
+        ensureControlsInWrapper(existing);
         setupFitter(existing);
-      } else {
-        // Move wrapper if Gmail re-parented the native footer.
-        const mount = resolveMount(existing);
-        if (mount) {
-          const expectedParent = mount.table
-            ? (existing.tableHost ? existing.tableHost.firstElementChild : null)
-            : mount.mountParent;
-          const positioned = mount.table
-            ? Boolean(existing.tableHost && existing.tableHost.isConnected && existing.tableHost.parentNode === mount.mountParent && existing.wrapper.parentNode === expectedParent)
-            : existing.wrapper.parentNode === mount.mountParent && existing.wrapper.nextSibling === mount.before;
-          if (!positioned) {
-            teardownFitter(existing);
-            if (!ensureWrapperMounted(existing)) { disposeComposeState(existing); continue; }
-            setupFitter(existing);
-          }
-        } else if (existing.tableHost) {
-          // Table host left with no safe mount; remove our row entirely.
-          disposeComposeState(existing);
-          continue;
-        }
+      } else if (!pinnedMountValid(existing)) {
+        teardownFitter(existing);
+        if (!ensureWrapperMounted(existing)) { disposeComposeState(existing); continue; }
+        ensureControlsInWrapper(existing);
+        setupFitter(existing);
       }
       if (existing.controlsRow && (!existing.controlsRow.isConnected ||
-          (existing.inlineHost && existing.controlsRow.parentElement !== existing.inlineHost))) {
+          existing.controlsRow.parentElement !== existing.wrapper)) {
         teardownFitter(existing);
-        ensureInlineOrFallback(existing);
+        ensureControlsInWrapper(existing);
         setupFitter(existing);
       }
       bindScopedInputs(existing);
@@ -2199,6 +2203,7 @@
 
   async function prepareOnClick(state) {
     state.sendIntercepted = true;
+    renderComposeUI(state);
     try {
       await prepareRecord(state, true);
       if (state.checkbox.checked && state.record) {
@@ -2701,8 +2706,40 @@
     return false;
   }
 
+  function recordIsOwnUi(record) {
+    const target = mutationTargetElement(record);
+    if (target && target.id === "mail-view-compose-styles") return true;
+    for (const state of liveStates) {
+      if (isOwnUiMutation(state, record)) return true;
+      if (state.wrapper && target && state.wrapper.contains(target)) return true;
+      if (record.type === "childList") {
+        const nodes = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+        if (nodes.length && nodes.every(node => node === state.wrapper || node === state.controlsRow || node === state.bar ||
+            (node instanceof Element && state.wrapper && state.wrapper.contains(node)))) return true;
+      }
+    }
+    return false;
+  }
+
+  function recordIsScanRelevant(record) {
+    if (recordIsOwnUi(record)) return false;
+    const target = mutationTargetElement(record);
+    if (!target) return false;
+    if (record.type === "childList") return true;
+    if (liveStates.size === 0) return record.type === "childList";
+    for (const state of liveStates) {
+      if (state.root && (target === state.root || state.root.contains(target))) return true;
+    }
+    if (record.type === "attributes") {
+      if (record.attributeName === "hidden") return true;
+      if (target.getAttribute && target.getAttribute("role") === "dialog") return true;
+      if (target.closest && target.closest('[role="dialog"]')) return true;
+    }
+    return false;
+  }
+
   observer = new MutationObserver(records => {
-    scheduleScan();
+    if (records.some(record => recordIsScanRelevant(record))) scheduleScan();
     for (const record of records) {
       const target = mutationTargetElement(record);
       for (const pending of pendingSends) {

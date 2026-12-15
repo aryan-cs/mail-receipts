@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Gmail Receipts",
   "version": "0.1.0",
-  "description": "Track Gmail messages and view open status and alerts in a side panel.",
+  "description": "See when your emails are opened.",
   "icons": {
     "16": "icons/icon16.png",
     "48": "icons/icon48.png",

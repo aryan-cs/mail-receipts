@@ -355,16 +355,24 @@
 
   // Own tracking service: Sent badges and detail timeline.
   const OWN_CACHE_MS = 30000;
-  const OWN_STYLES = `.mail-view-own-badge{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);font-family:inherit;font-size:11px;font-weight:600;line-height:1.2;padding:5px 12px;margin-right:8px;border-radius:999px;border:none;cursor:pointer;vertical-align:middle;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
+  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-badge:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
-.mail-view-own-badge[data-state="opened"]{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}
-.mail-view-own-badge[data-state="clicked"]{background:var(--mv-primary);color:var(--mv-on-primary)}
-.mail-view-own-badge[data-state="unopened"]{background:var(--mv-surface);color:var(--mv-on-dim)}
-.mail-view-own-badge[data-state="untracked"]{background:var(--mv-surface);color:var(--mv-on-mute)}
-.mail-view-own-badge[data-state="tracked"]{background:var(--mv-primary);color:var(--mv-on-primary)}
+.mail-view-own-badge[data-state="opened"]{color:var(--mv-green)}
+.mail-view-own-badge[data-state="clicked"]{color:var(--mv-green)}
+.mail-view-own-badge[data-state="unopened"]{color:var(--mv-on-mute)}
+.mail-view-own-badge[data-state="untracked"]{color:var(--mv-on-mute);cursor:default}
+.mail-view-own-badge[data-state="tracked"]{color:var(--mv-on-dim)}
+.mail-view-own-badge[data-state="tracked"]:hover,.mail-view-own-badge[data-state="opened"]:hover,.mail-view-own-badge[data-state="clicked"]:hover,.mail-view-own-badge[data-state="unopened"]:hover{background:var(--mv-surface)}
+.mail-view-own-check{width:24px;height:24px;flex:0 0 auto;fill:currentColor;display:block}
+.mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
+.mail-view-own-check .mv-check-green{fill:var(--mv-green)}
+.mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
+.mail-view-own-visually-hidden{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0}
+.mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:6px}
+.mail-view-own-stats-badge .mail-view-own-check{width:20px;height:20px}
 .mail-view-own-cell{white-space:nowrap;padding:6px 4px;vertical-align:middle}
 .mail-view-own-cell .mail-view-own-badge{margin-right:0}
-.mail-view-own-overlay{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif}
+.mail-view-own-overlay{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif}
 .mail-view-own-panel{background:var(--mv-bg);color:var(--mv-on);width:90%;max-width:560px;max-height:80vh;overflow:auto;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55)}
 .mail-view-own-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 12px}
 .mail-view-own-title{margin:0;font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
@@ -381,7 +389,7 @@
 .mail-view-own-time{margin-left:8px;color:var(--mv-on-mute)}
 .mail-view-own-eventurl{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail-view-own-empty{color:var(--mv-on-dim);margin:0}
-@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}`;
+@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#81c995}}`;
 
   let ownRows = [];
   let ownFetchedAt = 0;
@@ -441,16 +449,50 @@
     return best;
   }
 
+  // Material Symbols glyphs (done, question_mark, schedule), inlined so Gmail rows stay crisp.
+  const DONE_PATH = "M9.55 18.00L3.85 12.30 5.28 10.88 9.55 15.15 18.73 5.98 20.15 7.40Z";
+  const QUESTION_MARK_PATH = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
+  const SCHEDULE_PATH = "M15.3 16.7L16.7 15.3L13 11.6V7H11V12.4ZM12 22Q9.93 22 8.1 21.21Q6.28 20.43 4.92 19.07Q3.58 17.73 2.79 15.9Q2 14.07 2 12Q2 9.93 2.79 8.1Q3.58 6.28 4.92 4.92Q6.28 3.58 8.1 2.79Q9.93 2 12 2Q14.07 2 15.9 2.79Q17.73 3.58 19.07 4.92Q20.43 6.28 21.21 8.1Q22 9.93 22 12Q22 14.07 21.21 15.9Q20.43 17.73 19.07 19.07Q17.73 20.43 15.9 21.21Q14.07 22 12 22ZM12 20Q15.32 20 17.66 17.66Q20 15.32 20 12Q20 8.68 17.66 6.34Q15.32 4 12 4Q8.68 4 6.34 6.34Q4 8.68 4 12Q4 15.32 6.34 17.66Q8.68 20 12 20Z";
+
+  function ownCheckSvg(checks, state) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 24 24");
+    svg.setAttribute("aria-hidden", "true");
+    svg.setAttribute("focusable", "false");
+    svg.classList.add("mail-view-own-check");
+    const addPath = (d, className, transform) => {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      if (className) path.classList.add(className);
+      if (transform) path.setAttribute("transform", transform);
+      svg.append(path);
+    };
+    if (checks === "question" || state === "untracked") {
+      addPath(QUESTION_MARK_PATH, "mv-check-current");
+    } else if (checks === "schedule" || state === "tracked") {
+      addPath(SCHEDULE_PATH, "mv-check-current");
+    } else if (state === "unopened") {
+      // One grey check behind one green check: sent, but not opened yet.
+      addPath(DONE_PATH, "mv-check-muted", "translate(-3 0)");
+      addPath(DONE_PATH, "mv-check-green", "translate(3 0)");
+    } else {
+      // Opened or clicked: both checks green.
+      addPath(DONE_PATH, "mv-check-green", "translate(-3 0)");
+      addPath(DONE_PATH, "mv-check-green", "translate(3 0)");
+    }
+    return svg;
+  }
+
   function ownBadgeFor(record) {
     const opens = Number(record.openCount);
     const clicks = Number(record.clickCount);
-    if (Number.isFinite(clicks) && clicks > 0) return {state: "clicked", label: `Clicked ${clicks}x`};
+    if (Number.isFinite(clicks) && clicks > 0) return {state: "clicked", label: `Clicked ${clicks}x`, checks: "double-green"};
     if ((Number.isFinite(opens) && opens > 0) || record.firstOpenAt || record.lastOpenAt) {
-      return {state: "opened", label: `Opened ${Number.isFinite(opens) && opens > 0 ? opens : 1}x`};
+      return {state: "opened", label: `Opened ${Number.isFinite(opens) && opens > 0 ? opens : 1}x`, checks: "double-green"};
     }
-    if (!record.sentAt) return {state: "untracked", label: "Untracked"};
-    if (Date.parse(record.sentAt) > Date.now()) return {state: "tracked", label: "Tracked"};
-    return {state: "unopened", label: "Unopened"};
+    if (!record.sentAt) return {state: "untracked", label: "Untracked", checks: "question"};
+    if (Date.parse(record.sentAt) > Date.now()) return {state: "tracked", label: "Tracked", checks: "schedule"};
+    return {state: "unopened", label: "Unopened", checks: "mixed"};
   }
 
   async function refreshOwnRows() {
@@ -501,7 +543,9 @@
     const opens = Number(detail.openCount);
     const clicks = Number(detail.clickCount);
     const stats = ownEl("div", "mail-view-own-stats");
-    stats.append(ownEl("span", "", badge.label));
+    const badgeStat = ownEl("span", "mail-view-own-stats-badge");
+    badgeStat.append(ownCheckSvg(badge.checks, badge.state), document.createTextNode(badge.label));
+    stats.append(badgeStat);
     stats.append(ownEl("span", "", `${Number.isFinite(opens) ? opens : 0} opens`));
     stats.append(ownEl("span", "", `${Number.isFinite(clicks) ? clicks : 0} clicks`));
     body.append(stats);
@@ -612,10 +656,10 @@
         if (kind === "scheduled" && !(Number.isFinite(sentMs) && sentMs > nowMs)) record = null;
       }
       let badgeInfo;
-      if (!record) badgeInfo = {state: "untracked", label: "Untracked"};
-      else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked"};
+      if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
+      else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "schedule"};
       else badgeInfo = ownBadgeFor(record);
-      const signature = kind + "|" + (record ? record.id : "none") + "|" + badgeInfo.state + "|" + badgeInfo.label;
+      const signature = kind + "|" + (record ? record.id : "none") + "|" + badgeInfo.state + "|" + badgeInfo.label + "|" + (badgeInfo.checks || "double");
       const existingCell = row.querySelector(".mail-view-own-cell");
       const existing = existingCell ? existingCell.querySelector(".mail-view-own-badge") : null;
       if (existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
@@ -628,19 +672,24 @@
       if (record) {
         badgeEl = document.createElement("button");
         badgeEl.type = "button";
-        badgeEl.title = "View tracking details";
+        badgeEl.title = badgeInfo.label + " · View tracking details";
+        badgeEl.setAttribute("aria-label", badgeInfo.label + ". View tracking details");
         badgeEl.addEventListener("click", event => {
           event.stopPropagation();
           void openOwnModal(record, subject);
         });
       } else {
         badgeEl = document.createElement("span");
-        badgeEl.title = "No Mail Receipts tracking record for this message";
+        badgeEl.title = badgeInfo.label + " · No Mail Receipts tracking record for this message";
+        badgeEl.setAttribute("role", "img");
+        badgeEl.setAttribute("aria-label", badgeInfo.label);
       }
       badgeEl.className = "mail-view-own-badge";
       badgeEl.dataset.state = badgeInfo.state;
       badgeEl.dataset.mailViewSignature = signature;
-      badgeEl.textContent = badgeInfo.label;
+      badgeEl.dataset.checks = badgeInfo.checks || "double-green";
+      const hiddenLabel = ownEl("span", "mail-view-own-visually-hidden", badgeInfo.label);
+      badgeEl.replaceChildren(ownCheckSvg(badgeEl.dataset.checks, badgeInfo.state), hiddenLabel);
       ownCell.appendChild(badgeEl);
       if (dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
       else if (dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
