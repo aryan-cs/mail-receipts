@@ -367,6 +367,11 @@
 .mail-view-own-cell .mail-view-own-badge .mail-view-own-check{width:18px!important;height:18px!important}
 .mail-view-own-cell .mail-view-own-badge[data-checks="mixed"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
+tr:hover .mail-view-own-badge[data-state="untracked"],tr:hover .mail-view-own-badge[data-state="tracked"],tr:hover .mail-view-own-badge[data-state="unopened"]{color:var(--mv-on)}
+tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
+tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--mv-on)}
+.mail-view-own-badge{transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-own-check .mv-check-muted,.mail-view-own-check .mv-check-current{transition:fill 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-check .mv-check-green{fill:var(--mv-green)}
 .mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
 .mail-view-own-visually-hidden{display:none}
@@ -724,11 +729,34 @@
           const rr = range.getBoundingClientRect();
           const br = badgeEl.getBoundingClientRect();
           if (rr.height > 0 && br.height > 0) {
-            const delta = (rr.top + rr.height / 2) - (br.top + br.height / 2);
+            // Center the glyph on the star line, midway between the star and
+            // the "To:" text, so both side gaps match. The star is the
+            // rightmost native glyph in the cell before the recipient cell.
+            let starRect = null;
+            const considerSvg = (svgEl) => {
+              if (ownCell.contains(svgEl)) return;
+              const sr = svgEl.getBoundingClientRect();
+              if (sr.width > 0 && sr.height >= 12 && sr.height <= 28 && sr.right < rr.left - 8) {
+                if (!starRect || sr.right > starRect.right) starRect = sr;
+              }
+            };
+            const prevCell = recipientCell ? recipientCell.previousElementSibling : null;
+            if (prevCell) for (const svgEl of prevCell.querySelectorAll("svg")) considerSvg(svgEl);
+            if (!starRect) for (const svgEl of row.querySelectorAll("svg")) considerSvg(svgEl);
+            const targetY = starRect ? starRect.top + starRect.height / 2 : rr.top + rr.height / 2 - 6;
+            const delta = targetY - (br.top + br.height / 2);
             if (Math.abs(delta) > 0.5) {
               const curPad = parseFloat(getComputedStyle(ownCell).paddingTop) || 0;
               ownCell.style.verticalAlign = "top";
               ownCell.style.paddingTop = Math.max(0, curPad + delta) + "px";
+            }
+            if (starRect) {
+              const desiredLeft = starRect.right + ((rr.left - starRect.right) - br.width) / 2;
+              const deltaX = desiredLeft - br.left;
+              if (Math.abs(deltaX) > 0.5) {
+                ownCell.style.position = "relative";
+                ownCell.style.left = deltaX + "px";
+              }
             }
           }
         }
