@@ -93,23 +93,20 @@
       ".mail-view-compose-ui.mv-force-light,.mail-view-calendar.mv-force-light{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
       ".mail-view-compose-ui.mv-force-dark,.mail-view-calendar.mv-force-dark{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}",
       ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:var(--mv-on)}",
-      ".mail-view-compose-ui .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
+      ".mail-view-compose-ui .mail-view-icon,.mail-view-controls-row .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
       ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
-      ".mail-view-controls-row-native{display:inline-flex;width:auto;max-width:none;height:36px;align-items:center;justify-content:flex-start;flex:0 0 auto;flex-wrap:nowrap;gap:4px;margin:0 4px;padding:0;vertical-align:middle;z-index:auto}",
-      ".mail-view-native-cell{width:1%;white-space:nowrap;vertical-align:middle;padding:0 4px}",
-      ".mail-view-controls-row-native .mail-view-pill,.mail-view-controls-row-native .mail-view-best-pill{width:36px;min-width:36px;height:36px;min-height:36px;padding:0;gap:0;justify-content:center;flex:0 0 36px;border-radius:50%;background:transparent;color:#444746}",
-      ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{border-radius:12px;background:#d3e3fd;color:#041e49}",
-      ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover,.mail-view-controls-row-native .mail-view-best-pill:hover{background:#f1f3f4;color:#202124}",
+      ".mail-view-controls-row-native{display:inline-flex;width:auto;max-width:none;height:36px;align-items:center;justify-content:flex-start;flex:0 0 auto;flex-wrap:nowrap;gap:0;margin:0;padding:0;vertical-align:middle;z-index:auto}",
+      ".mail-view-native-cell{width:1%;white-space:nowrap;vertical-align:middle;padding:0}",
+      ".mail-view-controls-row-native .mail-view-pill,.mail-view-controls-row-native .mail-view-best-pill{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;gap:0;justify-content:center;flex:0 0 32px;border-radius:50%;background:transparent;color:var(--mv-native-ink,#444746)}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{background:#d3e3fd;color:#041e49}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover,.mail-view-controls-row-native .mail-view-best-pill:hover{background:var(--mv-native-hover,#f1f3f4)}",
+      ".mail-view-controls-row-native.mv-force-dark{--mv-native-ink:#c7c9c7;--mv-native-hover:#2c2c2c}",
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']:hover{background:#c2d7fa;color:#041e49}",
-      ".mail-view-controls-row-native .mail-view-pill .mv-dot,.mail-view-controls-row-native .mail-view-pill .mv-state-on,.mail-view-controls-row-native .mail-view-pill .mv-state-off,.mail-view-controls-row-native .mail-view-pill>span:last-child,.mail-view-controls-row-native .mail-view-best-label{display:none}",
       ".mail-view-controls-row-native .mail-view-icon svg{width:20px;height:20px}",
-      ".mail-view-controls-row-native .mail-view-pill:focus-within,.mail-view-controls-row-native .mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px #fff,0 0 0 4px #0b57d0}",
+      ".mail-view-controls-row-native .mail-view-pill:focus-within,.mail-view-controls-row-native .mail-view-best-pill:focus-visible{outline:2px solid #0b57d0;outline-offset:1px;box-shadow:none}",
       ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
-      ".mail-view-pill .mv-state-on,.mail-view-pill .mv-state-off{display:inline-flex;align-items:center;flex-shrink:0}",
-      ".mail-view-pill[data-enabled='true'] .mv-state-off{display:none}",
-      ".mail-view-pill[data-enabled='false'] .mv-state-on{display:none}",
       ".mail-view-pill[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
       ".mail-view-pill[data-enabled='true']:hover{background:var(--mv-surface-2)}",
       ".mail-view-pill[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
@@ -118,7 +115,6 @@
       ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-pill .mv-opens-icon{display:none}",
       ".mail-view-pill-opens[data-enabled='true'] .mv-receipt-off{display:none}",
       ".mail-view-pill-opens[data-enabled='false'] .mv-receipt-on{display:none}",
       ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:12px 16px;margin:8px 0;background:var(--mv-surface);border:none;border-radius:28px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
@@ -167,9 +163,6 @@
       ".mail-view-best-status{padding:8px 16px;font-size:11px;line-height:1.4;color:var(--mv-on-dim)}",
       ".mail-view-best-status-error{color:var(--mv-error)}",
       ".mail-view-best-foot{padding:10px 16px 14px;font-size:11px;color:var(--mv-on-mute);line-height:1.4}",
-      ".mail-view-state-actions .mail-view-best-barbtn{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface-2);color:var(--mv-on);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-state-actions .mail-view-best-barbtn:hover{background:var(--mv-surface)}",
-      ".mail-view-state-actions .mail-view-best-barbtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-surface),0 0 0 4px var(--mv-halo)}",
       ".mail-view-state-actions .mail-view-pill-links{border-radius:999px;padding:0 14px;height:40px;min-height:40px;background:transparent;color:var(--mv-on-dim)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']:hover{background:var(--mv-surface-2)}",
@@ -431,10 +424,6 @@
     return sharedSettingsLoaded && !sharedSettings.globalTrackingEnabled;
   }
 
-  function manualMode() {
-    return sharedSettingsLoaded && sharedSettings.autoTrackEnabled === false;
-  }
-
   function effectiveLinkPref(state) {
     return state.linkOverride !== null && state.linkOverride !== undefined
       ? state.linkOverride
@@ -533,33 +522,34 @@
     const buttons = Array.from(group.querySelectorAll('button, [role="button"]'))
       .filter(button => button !== state.sendButton && visible(button) &&
         !button.closest('.mail-view-compose-ui, .mail-view-controls-row-native'));
-    // Place our icons in the same action row, in the flexible space before
-    // Gmail's Formatting/Help Me Write controls. Never choose Send's own cell.
-    const anchor = buttons.find(button => /formatting options|show formatting|help me write/i.test(nativeButtonLabel(button))) ||
-      buttons.find(button => /attach files|insert link|emoji|insert photo|insert image/i.test(nativeButtonLabel(button)));
+    const anchor = buttons.find(button => /discard draft|delete draft/.test(nativeButtonLabel(button))) ||
+      buttons.findLast(button => /more options|signature|confidential mode|insert photo|insert image|insert link|emoji|attach files|formatting options|show formatting|help me write/.test(nativeButtonLabel(button)));
     if (!anchor) return null;
-    const anchorCell = anchor.closest("td, th");
-    const sendCell = state.sendButton.closest("td, th");
-    if (anchorCell && sendCell && anchorCell !== sendCell &&
-        anchorCell.parentElement === sendCell.parentElement &&
-        (group === anchorCell.parentElement || group.contains(anchorCell.parentElement))) {
-      return { kind: "table", parent: anchorCell.parentElement, before: anchorCell };
+    let nestedMount = null;
+    for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
+      const after = directChildWithin(anchor, parent);
+      if (after && !after.contains(state.sendButton)) {
+        const sharesSend = parent.contains(state.sendButton);
+        if (sharesSend && parent.tagName === "TR" && after.matches("td, th")) {
+          return { kind: "table", parent, after };
+        }
+        const style = getComputedStyle(parent);
+        if (["flex", "inline-flex"].includes(style.display) && style.flexDirection === "row") {
+          if (sharesSend) return { kind: "flex", parent, after };
+          if (!nestedMount && buttons.some(button => parent.contains(button) && !after.contains(button))) {
+            nestedMount = { kind: "flex", parent, after };
+          }
+        }
+      }
+      if (parent === group) break;
     }
-    for (let parent = anchor.parentElement; parent && parent !== state.root; parent = parent.parentElement) {
-      let display;
-      try { display = getComputedStyle(parent).display; } catch (_) { continue; }
-      if (!["flex", "inline-flex", "grid"].includes(display)) continue;
-      if (!parent.contains(state.sendButton) && parent.querySelectorAll('button, [role="button"]').length < 2) continue;
-      const before = directChildWithin(anchor, parent);
-      if (before && !before.contains(state.sendButton)) return { kind: "flex", parent, before };
-    }
-    return null;
+    return nestedMount;
   }
 
   function nativeControlsMountValid(state) {
     const mount = state.nativeControlsMount;
-    if (!mount || !mount.parent.isConnected || !mount.before.isConnected ||
-        mount.before.parentElement !== mount.parent) return false;
+    if (!mount || !mount.parent.isConnected || !mount.after.isConnected ||
+        mount.after.parentElement !== mount.parent) return false;
     if (mount.kind === "table") {
       return Boolean(state.nativeControlsCell?.isConnected &&
         state.nativeControlsCell.parentElement === mount.parent &&
@@ -577,11 +567,11 @@
     if (mount.kind === "table") {
       const cell = document.createElement("td");
       cell.className = "mail-view-native-cell";
-      mount.parent.insertBefore(cell, mount.before);
       cell.appendChild(state.controlsRow);
+      mount.after.after(cell);
       state.nativeControlsCell = cell;
     } else {
-      mount.parent.insertBefore(state.controlsRow, mount.before);
+      mount.after.after(state.controlsRow);
     }
     state.nativeControlsMount = mount;
     if (state.stats) state.stats.rowMoves += 1;
@@ -852,6 +842,7 @@
     const wantDark = light ? "mv-force-dark" : "mv-force-light";
     if (!state.wrapper.classList.contains(wantLight)) state.wrapper.classList.add(wantLight);
     if (state.wrapper.classList.contains(wantDark)) state.wrapper.classList.remove(wantDark);
+    state.controlsRow.classList.toggle("mv-force-dark", !light);
   }
 
   function renderComposeUI(state) {
@@ -952,26 +943,9 @@
     }
     if (state.stateTitle.textContent !== title) state.stateTitle.textContent = title;
     if (state.stateDesc.textContent !== desc) state.stateDesc.textContent = desc;
-    const isManual = manualMode();
-    if (state.opensPill && state.opensPill.style.display !== "") state.opensPill.style.display = "";
-    const showBar = isManual || mode === "error" || Boolean(state.sendIntercepted);
+    const showBar = mode === "error" || Boolean(state.sendIntercepted);
     const barDisplay = showBar ? "" : "none";
     if (state.bar.style.display !== barDisplay) state.bar.style.display = barDisplay;
-    if (state.bar.dataset.manual !== String(isManual)) state.bar.dataset.manual = String(isManual);
-    if (isManual && state.stateActions) {
-      if (state.bestButton) {
-        if (!state.bestButton.classList.contains("mail-view-best-barbtn")) state.bestButton.classList.add("mail-view-best-barbtn");
-        if (state.stateActions.firstChild !== state.bestButton) state.stateActions.insertBefore(state.bestButton, state.stateAction);
-      }
-      if (state.linksPill && state.stateActions.lastChild !== state.linksPill) state.stateActions.appendChild(state.linksPill);
-      if (state.stateAction && state.stateActions.contains(state.linksPill)) {
-        state.stateActions.insertBefore(state.stateAction, state.linksPill);
-      }
-    } else if (state.controlsRow) {
-      if (state.bestButton && state.bestButton.classList.contains("mail-view-best-barbtn")) state.bestButton.classList.remove("mail-view-best-barbtn");
-      if (state.linksPill && state.linksPill.parentElement !== state.controlsRow) state.controlsRow.appendChild(state.linksPill);
-      if (state.bestButton && state.bestButton.parentElement !== state.controlsRow) state.controlsRow.appendChild(state.bestButton);
-    }
     if (state.stateAction.hidden !== !actionVisible) state.stateAction.hidden = !actionVisible;
     if (state.stateAction.disabled !== actionDisabled) state.stateAction.disabled = actionDisabled;
     if (!state.stateActionLabel || state.stateActionLabel.textContent !== actionText) {
@@ -1923,13 +1897,6 @@
       const iconSpan = svgIcon("webtraffic", 20);
       label.appendChild(iconSpan);
     }
-    const stateOn = svgIcon("check", 16);
-    stateOn.classList.add("mv-state-on");
-    label.appendChild(stateOn);
-    const stateOff = svgIcon("x", 16);
-    stateOff.classList.add("mv-state-off");
-    label.appendChild(stateOff);
-    label.appendChild(el("span", "", kind === "opens" ? "Read Receipts" : "Link Tracking"));
     if (kind === "opens") {
       state.checkbox = input;
       state.opensPill = label;
@@ -1949,7 +1916,7 @@
   function addControl(root, editor, sendButton) {
     const existingState = statesByRoot.get(root);
     if (existingState && existingState.wrapper.isConnected) return existingState;
-    root.querySelectorAll(".mail-view-controls-row").forEach((row) => row.remove());
+    root.querySelectorAll(".mail-view-controls-row").forEach(row => (row.closest(".mail-view-native-cell") || row).remove());
     if (root.querySelector("." + CONTROL_CLASS)) {
       const orphan = root.querySelector("." + CONTROL_CLASS);
       if (orphan.isConnected && !existingState) {
@@ -2030,7 +1997,7 @@
     bestButton.type = "button";
     bestButton.setAttribute("aria-label", "Schedule Send");
     bestButton.title = "Schedule Send";
-    bestButton.append(svgIcon("calendar", 20), el("span", "mail-view-best-label", "Schedule Send"));
+    bestButton.appendChild(svgIcon("calendar", 20));
     bestButton.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
@@ -2060,7 +2027,6 @@
       onStateAction(state);
     });
     actions.appendChild(stateAction);
-    state.stateActions = actions;
     bar.append(left, actions);
     state.bar = bar;
     state.stateIcon = stateIcon;
@@ -2799,7 +2765,9 @@
       if (isOwnUiMutation(state, record)) return true;
       if (state.wrapper && target && state.wrapper.contains(target)) return true;
       if (record.type === "childList") {
-        const nodes = [...(record.addedNodes || []), ...(record.removedNodes || [])];
+        const removed = Array.from(record.removedNodes || []);
+        if (removed.includes(state.controlsRow) || (state.nativeControlsCell && removed.includes(state.nativeControlsCell))) continue;
+        const nodes = [...(record.addedNodes || []), ...removed];
         if (nodes.length && nodes.every(node => node === state.wrapper || node === state.controlsRow || node === state.bar ||
             (node instanceof Element && state.wrapper && state.wrapper.contains(node)))) return true;
       }
