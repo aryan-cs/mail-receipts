@@ -29,6 +29,7 @@
   --mv-error-container: #f9dedc;
   --mv-on-error-container: #410e0b;
   --mv-halo: rgba(26,115,232,.55);
+  --mv-green: #137333;
   --mv-r-pill: 999px;
   --mv-r-box: 28px;
   --mv-r-sm: 4px;
@@ -89,6 +90,7 @@
     --mv-error-container: #93000a;
     --mv-on-error-container: #ffdad6;
     --mv-halo: rgba(168,199,250,.65);
+    --mv-green: #81c995;
   }
 }
 
@@ -195,7 +197,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: none; bo
 .message-card:hover { background: var(--mv-surface); }
 .message-topline { display: flex; align-items: flex-start; gap: 10px; }
 .status-mark { width: 40px; height: 40px; flex: 0 0 40px; border-radius: 50%; display: grid; place-items: center; color: var(--mv-on-dim); background: var(--mv-surface); }
-.status-mark svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2.4; }
+.status-mark svg { width: 22px; height: 22px; fill: currentColor; stroke: none; }
+.status-mark .mv-check-green, .service-status-mark .mv-check-green { fill: var(--mv-green); }
+.status-mark .mv-check-muted, .service-status-mark .mv-check-muted { fill: var(--mv-on-mute); }
 .message-card[data-status="opened"] .status-mark,
 .message-card[data-status="clicked"] .status-mark { color: var(--mv-on-primary); background: var(--mv-primary); }
 .message-card[data-status="tracked"] .status-mark { color: var(--mv-on-primary-container); background: var(--mv-primary-container); }
@@ -258,7 +262,7 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: none; bo
 .service-message-card { padding: 16px; border: none; border-radius: var(--mv-r-box); background: var(--mv-surface-low); }
 .service-message-topline { display: flex; align-items: flex-start; gap: 9px; }
 .service-status-mark { display: grid; width: 36px; height: 36px; flex: 0 0 36px; place-items: center; border-radius: 50%; background: var(--mv-surface); color: var(--mv-on-dim); }
-.service-status-mark svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.service-status-mark svg { width: 20px; height: 20px; fill: currentColor; stroke: none; }
 .service-message-card[data-status="opened"] .service-status-mark,
 .service-message-card[data-status="clicked"] .service-status-mark { background: var(--mv-primary); color: var(--mv-on-primary); }
 .service-message-card[data-status="pending"] .service-status-mark { background: var(--mv-primary-container); color: var(--mv-on-primary-container); }

@@ -341,13 +341,15 @@ async function serviceRequest(path, options = {}, savedConfig = null) {
   if (options.body !== undefined) headers.set("Content-Type", "application/json");
 
   let response;
+  const timeout = AbortSignal.timeout ? AbortSignal.timeout(8000) : null;
   try {
     response = await fetch(url, {
       ...options,
       headers,
       credentials: "omit",
       cache: "no-store",
-      redirect: "error"
+      redirect: "error",
+      signal: options.signal || timeout || undefined
     });
   } catch (_) {
     throw new Error("Could not reach the configured tracking service.");

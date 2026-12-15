@@ -458,8 +458,14 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
     return best;
   }
 
-  // Material Symbols glyphs (done, question_mark, schedule), inlined so Gmail rows stay crisp.
-  const DONE_PATH = "M9.55 18.00L3.85 12.30 5.28 10.88 9.55 15.15 18.73 5.98 20.15 7.40Z";
+  // Material Symbols glyphs, inlined so Gmail rows stay crisp. The checks use
+  // the official Material Symbols Outlined done_all glyph (960 grid). Its path
+  // splits into the back check plus the front check's two arms, so each check
+  // can be colored on its own: single green when sent but unopened, double
+  // green once opened or clicked.
+  const DONE_ALL_FULL_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
+  const DONE_ALL_BACK_PATH = "M494-240 268-466l56-57 170 170 368-368 56 57-424 424Z";
+  const DONE_ALL_FRONT_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56ZM494-466 437-522 635-720 692-664Z";
   const QUESTION_MARK_PATH = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
   const SCHEDULE_PATH = "M15.3 16.7L16.7 15.3L13 11.6V7H11V12.4ZM12 22Q9.93 22 8.1 21.21Q6.28 20.43 4.92 19.07Q3.58 17.73 2.79 15.9Q2 14.07 2 12Q2 9.93 2.79 8.1Q3.58 6.28 4.92 4.92Q6.28 3.58 8.1 2.79Q9.93 2 12 2Q14.07 2 15.9 2.79Q17.73 3.58 19.07 4.92Q20.43 6.28 21.21 8.1Q22 9.93 22 12Q22 14.07 21.21 15.9Q20.43 17.73 19.07 19.07Q17.73 20.43 15.9 21.21Q14.07 22 12 22ZM12 20Q15.32 20 17.66 17.66Q20 15.32 20 12Q20 8.68 17.66 6.34Q15.32 4 12 4Q8.68 4 6.34 6.34Q4 8.68 4 12Q4 15.32 6.34 17.66Q8.68 20 12 20Z";
 
@@ -481,13 +487,14 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
     } else if (checks === "schedule" || state === "tracked") {
       addPath(SCHEDULE_PATH, "mv-check-current", "translate(12 12) scale(0.82) translate(-12 -12)");
     } else if (state === "unopened") {
-      // Green check on the left, grey check behind it on the right: sent, but not opened yet.
-      addPath(DONE_PATH, "mv-check-muted", "translate(12 12) scale(1.1) translate(-12 -12) translate(2.4 0)");
-      addPath(DONE_PATH, "mv-check-green", "translate(12 12) scale(1.1) translate(-12 -12) translate(-2.4 0)");
+      // Sent but not opened yet: front check green, back check grey behind it.
+      svg.setAttribute("viewBox", "0 -960 960 960");
+      addPath(DONE_ALL_BACK_PATH, "mv-check-muted");
+      addPath(DONE_ALL_FRONT_PATH, "mv-check-green");
     } else {
-      // Opened or clicked: both checks green.
-      addPath(DONE_PATH, "mv-check-green", "translate(12 12) scale(1.1) translate(-12 -12) translate(-2.4 0)");
-      addPath(DONE_PATH, "mv-check-green", "translate(12 12) scale(1.1) translate(-12 -12) translate(2.4 0)");
+      // Opened or clicked: the full done_all glyph in green.
+      svg.setAttribute("viewBox", "0 -960 960 960");
+      addPath(DONE_ALL_FULL_PATH, "mv-check-green");
     }
     return svg;
   }
@@ -649,7 +656,15 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
     const kind = ownPageKind();
     if (!kind) { stripOwnBadges(); return; }
     ensureOwnStyles();
-    if (Date.now() - ownFetchedAt > OWN_CACHE_MS) await refreshOwnRows();
+    // Render badges from the cached rows right away, then refresh in the
+    // background and re-render once fresh rows land. A slow or unreachable
+    // service must never leave Sent/Scheduled rows with no status at all.
+    if (Date.now() - ownFetchedAt > OWN_CACHE_MS && !ownFetchPromise) {
+      const rowsBefore = ownRows;
+      void refreshOwnRows().then(() => {
+        if (ownRows !== rowsBefore && ownPageKind()) void renderOwnBadges();
+      });
+    }
     const main = document.querySelector('[role="main"]');
     if (!main) return;
     const nowMs = Date.now();
@@ -673,10 +688,11 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
       const existing = existingCell ? existingCell.querySelector(".mail-view-own-badge") : null;
       const recipientEl = row.querySelector(".yW, [email]");
       const recipientCell = recipientEl ? recipientEl.closest("td, th") : null;
-      const placedInline = Boolean(existingCell && recipientCell && (
-        (existingCell.nextElementSibling === recipientEl && (existingCell.parentNode === recipientCell || existingCell.parentNode === recipientEl.parentNode)) ||
-        (recipientEl === recipientCell && existingCell.parentNode === recipientCell && !existingCell.previousElementSibling)
-      ));
+      // Correct placement is inside the recipient cell itself. Gmail keeps a
+      // hidden copy of the recipient inside a display:none container in the
+      // same cell, so hugging the recipient element can land the badge in
+      // that hidden container where it never renders.
+      const placedInline = Boolean(existingCell && recipientCell && existingCell.parentNode === recipientCell);
       const placedByRecipient = !recipientCell || placedInline;
       if (placedByRecipient && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
       if (existingCell) existingCell.remove();
@@ -707,14 +723,26 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
       const hiddenLabel = ownEl("span", "mail-view-own-visually-hidden", badgeInfo.label);
       badgeEl.replaceChildren(ownCheckSvg(badgeEl.dataset.checks, badgeInfo.state), hiddenLabel);
       ownCell.appendChild(badgeEl);
-      // Sit inline inside the recipient cell, right before the "To:" text, so the
-      // icon shares the text line box in tall Gmail rows instead of centering in
-      // the row. Fall back to a cell before the date only when Gmail gives us no
-      // recognizable recipient cell.
-      if (recipientCell && recipientEl === recipientCell) recipientCell.insertBefore(ownCell, recipientCell.firstChild);
-      else if (recipientCell && recipientEl && recipientEl.parentNode === recipientCell) recipientCell.insertBefore(ownCell, recipientEl);
-      else if (recipientEl && recipientEl.parentNode) recipientEl.parentNode.insertBefore(ownCell, recipientEl);
-      else if (recipientCell) recipientCell.insertBefore(ownCell, recipientCell.firstChild);
+      // Sit inline inside the recipient cell, right before the visible "To:"
+      // container, so the icon shares the text line box in tall Gmail rows
+      // instead of centering in the row. Never insert beside the recipient
+      // element itself: Gmail duplicates it inside a display:none container.
+      if (recipientCell) {
+        let ref = null;
+        for (const child of recipientCell.children) {
+          if (child.getClientRects().length) { ref = child; break; }
+        }
+        recipientCell.insertBefore(ownCell, ref || recipientCell.firstChild);
+        // Safety net: if Gmail's recipient cell hides this insertion too,
+        // fall back to a dedicated cell before the date.
+        if (!badgeEl.getClientRects().length && dateCell && dateCell.parentNode === row) {
+          ownCell.remove();
+          const fallbackCell = document.createElement("td");
+          fallbackCell.className = "mail-view-own-cell";
+          fallbackCell.appendChild(badgeEl);
+          row.insertBefore(fallbackCell, dateCell);
+        }
+      }
       else if (dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
       else if (dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
       else row.appendChild(ownCell);
@@ -722,7 +750,13 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
       // Gmail rows with attachments are two lines tall, so middle alignment
       // would drop the icon below the star and checkbox line.
       try {
-        const recEl = recipientCell ? recipientCell.querySelector(".yW, [email]") : null;
+        let recEl = null;
+        if (recipientCell) {
+          for (const child of recipientCell.children) {
+            if (child !== ownCell && child.getClientRects().length) { recEl = child; break; }
+          }
+          if (!recEl) recEl = recipientCell.querySelector(".yW, [email]");
+        }
         if (recEl && badgeEl.isConnected) {
           const range = document.createRange();
           range.selectNodeContents(recEl);
@@ -734,7 +768,7 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
             // rightmost native glyph in the cell before the recipient cell.
             let starRect = null;
             const considerSvg = (svgEl) => {
-              if (ownCell.contains(svgEl)) return;
+              if (ownCell.contains(svgEl) || badgeEl.contains(svgEl)) return;
               const sr = svgEl.getBoundingClientRect();
               if (sr.width > 0 && sr.height >= 12 && sr.height <= 28 && sr.right < rr.left - 8) {
                 if (!starRect || sr.right > starRect.right) starRect = sr;

@@ -129,22 +129,44 @@ function statusLabel(status) {
   }
 }
 
-function statusIcon(status) {
+// Official Material Symbols Outlined glyphs. done_all splits into a back
+// check plus the front check's two arms, so each check colors on its own:
+// single green while awaiting an open, double green once opened or clicked.
+const DONE_ALL_FULL_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
+const DONE_ALL_BACK_PATH = "M494-240 268-466l56-57 170 170 368-368 56 57-424 424Z";
+const DONE_ALL_FRONT_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56ZM494-466 437-522 635-720 692-664Z";
+const QUESTION_MARK_PATH = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
+const SCHEDULE_PATH = "M15.3 16.7L16.7 15.3L13 11.6V7H11V12.4ZM12 22Q9.93 22 8.1 21.21Q6.28 20.43 4.92 19.07Q3.58 17.73 2.79 15.9Q2 14.07 2 12Q2 9.93 2.79 8.1Q3.58 6.28 4.92 4.92Q6.28 3.58 8.1 2.79Q9.93 2 12 2Q14.07 2 15.9 2.79Q17.73 3.58 19.07 4.92Q20.43 6.28 21.21 8.1Q22 9.93 22 12Q22 14.07 21.21 15.9Q20.43 17.73 19.07 19.07Q17.73 20.43 15.9 21.21Q14.07 22 12 22ZM12 20Q15.32 20 17.66 17.66Q20 15.32 20 12Q20 8.68 17.66 6.34Q15.32 4 12 4Q8.68 4 6.34 6.34Q4 8.68 4 12Q4 15.32 6.34 17.66Q8.68 20 12 20Z";
+
+function statusCheckSvg(status) {
   const namespace = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(namespace, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 24');
   svg.setAttribute('aria-hidden', 'true');
-  const paths = (status === 'opened' || status === 'clicked')
-    ? ['M2 12.5 7 17.5 16 5.5', 'M12 12.5 17 17.5 26 5.5']
-    : (status === 'tracked')
-      ? ['M5 12.5 11 18.5 23 5.5']
-      : ['M16 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z'];
-  for (const d of paths) {
+  const addPath = (d, className) => {
     const path = document.createElementNS(namespace, 'path');
     path.setAttribute('d', d);
+    if (className) path.setAttribute('class', className);
     svg.append(path);
+  };
+  if (status === 'opened' || status === 'clicked') {
+    svg.setAttribute('viewBox', '0 -960 960 960');
+    addPath(DONE_ALL_FULL_PATH);
+  } else if (status === 'tracked') {
+    svg.setAttribute('viewBox', '0 -960 960 960');
+    addPath(DONE_ALL_BACK_PATH, 'mv-check-muted');
+    addPath(DONE_ALL_FRONT_PATH, 'mv-check-green');
+  } else if (status === 'pending') {
+    svg.setAttribute('viewBox', '0 0 24 24');
+    addPath(SCHEDULE_PATH);
+  } else {
+    svg.setAttribute('viewBox', '0 0 24 24');
+    addPath(QUESTION_MARK_PATH);
   }
   return svg;
+}
+
+function statusIcon(status) {
+  return statusCheckSvg(status);
 }
 
 function makeElement(tag, className, text) {
@@ -369,21 +391,7 @@ function serviceStatusLabel(status) {
 }
 
 function serviceStatusIcon(status) {
-  const namespace = 'http://www.w3.org/2000/svg';
-  const svg = document.createElementNS(namespace, 'svg');
-  svg.setAttribute('viewBox', '0 0 32 24');
-  svg.setAttribute('aria-hidden', 'true');
-  const paths = (status === 'opened' || status === 'clicked')
-    ? ['M2 12.5 7 17.5 16 5.5', 'M12 12.5 17 17.5 26 5.5']
-    : status === 'tracked' || status === 'pending'
-      ? ['M5 12.5 11 18.5 23 5.5']
-      : ['M16 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17Z'];
-  for (const d of paths) {
-    const path = document.createElementNS(namespace, 'path');
-    path.setAttribute('d', d);
-    svg.append(path);
-  }
-  return svg;
+  return statusCheckSvg(status);
 }
 
 function serviceRecipients(value) {

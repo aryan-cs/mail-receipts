@@ -95,6 +95,15 @@
       ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:var(--mv-on)}",
       ".mail-view-compose-ui .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
       ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
+      ".mail-view-controls-row-native{display:inline-flex;width:auto;max-width:none;height:36px;align-items:center;justify-content:flex-start;flex:0 0 auto;flex-wrap:nowrap;gap:4px;margin:0 4px;padding:0;vertical-align:middle;z-index:auto}",
+      ".mail-view-native-cell{width:1%;white-space:nowrap;vertical-align:middle;padding:0 4px}",
+      ".mail-view-controls-row-native .mail-view-pill,.mail-view-controls-row-native .mail-view-best-pill{width:36px;min-width:36px;height:36px;min-height:36px;padding:0;gap:0;justify-content:center;flex:0 0 36px;border-radius:50%;background:transparent;color:#444746}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{border-radius:12px;background:#d3e3fd;color:#041e49}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover,.mail-view-controls-row-native .mail-view-best-pill:hover{background:#f1f3f4;color:#202124}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']:hover{background:#c2d7fa;color:#041e49}",
+      ".mail-view-controls-row-native .mail-view-pill .mv-dot,.mail-view-controls-row-native .mail-view-pill>span:last-child,.mail-view-controls-row-native .mail-view-best-label{display:none}",
+      ".mail-view-controls-row-native .mail-view-icon svg{width:20px;height:20px}",
+      ".mail-view-controls-row-native .mail-view-pill:focus-within,.mail-view-controls-row-native .mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px #fff,0 0 0 4px #0b57d0}",
       ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
@@ -504,13 +513,77 @@
     return { group, mountParent, before: group, table: false };
   }
 
-  function ensureControlsInWrapper(state) {
-    const row = state.controlsRow;
-    if (!row || !state.wrapper) return false;
-    if (row.parentElement !== state.wrapper) {
-      state.wrapper.insertBefore(row, state.bar || null);
-      if (state.stats) state.stats.rowMoves += 1;
+  function nativeButtonLabel(button) {
+    return cleanText([
+      button.getAttribute("aria-label"), button.getAttribute("data-tooltip"),
+      button.getAttribute("title"), button.innerText, button.textContent
+    ].filter(Boolean).join(" "), 180).toLowerCase();
+  }
+
+  function directChildWithin(node, parent) {
+    let child = node;
+    while (child.parentElement && child.parentElement !== parent) child = child.parentElement;
+    return child.parentElement === parent ? child : null;
+  }
+
+  function resolveNativeControlsMount(state) {
+    const group = resolveNativeActionGroup(state);
+    if (!group) return null;
+    const buttons = Array.from(group.querySelectorAll('button, [role="button"]'))
+      .filter(button => button !== state.sendButton && visible(button) &&
+        !button.closest('.mail-view-compose-ui, .mail-view-controls-row-native'));
+    // Place our icons in the same action row, in the flexible space before
+    // Gmail's Formatting/Help Me Write controls. Never choose Send's own cell.
+    const anchor = buttons.find(button => /formatting options|show formatting|help me write/i.test(nativeButtonLabel(button))) ||
+      buttons.find(button => /attach files|insert link|emoji|insert photo|insert image/i.test(nativeButtonLabel(button)));
+    if (!anchor) return null;
+    const anchorCell = anchor.closest("td, th");
+    const sendCell = state.sendButton.closest("td, th");
+    if (anchorCell && sendCell && anchorCell !== sendCell &&
+        anchorCell.parentElement === sendCell.parentElement &&
+        (group === anchorCell.parentElement || group.contains(anchorCell.parentElement))) {
+      return { kind: "table", parent: anchorCell.parentElement, before: anchorCell };
     }
+    for (let parent = anchor.parentElement; parent && parent !== state.root; parent = parent.parentElement) {
+      let display;
+      try { display = getComputedStyle(parent).display; } catch (_) { continue; }
+      if (!["flex", "inline-flex", "grid"].includes(display)) continue;
+      if (!parent.contains(state.sendButton) && parent.querySelectorAll('button, [role="button"]').length < 2) continue;
+      const before = directChildWithin(anchor, parent);
+      if (before && !before.contains(state.sendButton)) return { kind: "flex", parent, before };
+    }
+    return null;
+  }
+
+  function nativeControlsMountValid(state) {
+    const mount = state.nativeControlsMount;
+    if (!mount || !mount.parent.isConnected || !mount.before.isConnected ||
+        mount.before.parentElement !== mount.parent) return false;
+    if (mount.kind === "table") {
+      return Boolean(state.nativeControlsCell?.isConnected &&
+        state.nativeControlsCell.parentElement === mount.parent &&
+        state.controlsRow.parentElement === state.nativeControlsCell);
+    }
+    return state.controlsRow.parentElement === mount.parent;
+  }
+
+  function ensureNativeControlsMounted(state) {
+    if (nativeControlsMountValid(state)) return true;
+    const mount = resolveNativeControlsMount(state);
+    if (!mount) return false;
+    if (state.nativeControlsCell) { state.nativeControlsCell.remove(); state.nativeControlsCell = null; }
+    state.controlsRow.classList.add("mail-view-controls-row-native");
+    if (mount.kind === "table") {
+      const cell = document.createElement("td");
+      cell.className = "mail-view-native-cell";
+      mount.parent.insertBefore(cell, mount.before);
+      cell.appendChild(state.controlsRow);
+      state.nativeControlsCell = cell;
+    } else {
+      mount.parent.insertBefore(state.controlsRow, mount.before);
+    }
+    state.nativeControlsMount = mount;
+    if (state.stats) state.stats.rowMoves += 1;
     return true;
   }
 
@@ -1883,7 +1956,7 @@
     // Preflight mount resolution on a temporary state shape: if no safe host
     // exists, inject nothing.
     const preflight = { root, editor, sendButton, wrapper: document.createElement("div") };
-    if (!resolveMount(preflight)) return null;
+    if (!resolveMount(preflight) || !resolveNativeControlsMount(preflight)) return null;
     addStyle();
 
     const wrapper = el("div", CONTROL_CLASS + " mail-view-compose-ui");
@@ -1915,6 +1988,8 @@
       mountedParent: null,
       mountedBefore: null,
       mountedTableHost: null,
+      nativeControlsMount: null,
+      nativeControlsCell: null,
       popupLight: null,
       stats: { mounts: 0, rowMoves: 0, scans: 0 },
       awaitingScheduleAt: null,
@@ -2010,7 +2085,11 @@
       // Footer changed between preflight and mount; inject nothing.
       return null;
     }
-    ensureControlsInWrapper(state);
+    if (!ensureNativeControlsMounted(state)) {
+      if (state.tableHost) state.tableHost.remove();
+      else state.wrapper.remove();
+      return null;
+    }
     statesByRoot.set(root, state);
     liveStates.add(state);
     liveByDraftKey.set(state.draftKey, state);
@@ -2086,6 +2165,7 @@
     state.scopedInputBindings = [];
     try { restoreLinkRewrites(state); } catch (_) {}
     if (state.controlsRow) state.controlsRow.remove();
+    if (state.nativeControlsCell) { state.nativeControlsCell.remove(); state.nativeControlsCell = null; }
     if (state.tableHost) { state.tableHost.remove(); state.tableHost = null; }
     else if (state.wrapper) state.wrapper.remove();
     liveStates.delete(state);
@@ -2126,24 +2206,23 @@
         existing.tableHost = null;
         const mount = ensureWrapperMounted(existing);
         if (!mount) { disposeComposeState(existing); continue; }
-        ensureControlsInWrapper(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
         setupFitter(existing);
       } else if (!existing.wrapper.isConnected) {
         teardownFitter(existing);
         const mount = ensureWrapperMounted(existing);
         if (!mount) { disposeComposeState(existing); continue; }
-        ensureControlsInWrapper(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
         setupFitter(existing);
       } else if (!pinnedMountValid(existing)) {
         teardownFitter(existing);
         if (!ensureWrapperMounted(existing)) { disposeComposeState(existing); continue; }
-        ensureControlsInWrapper(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
         setupFitter(existing);
       }
-      if (existing.controlsRow && (!existing.controlsRow.isConnected ||
-          existing.controlsRow.parentElement !== existing.wrapper)) {
+      if (existing.controlsRow && !nativeControlsMountValid(existing)) {
         teardownFitter(existing);
-        ensureControlsInWrapper(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
         setupFitter(existing);
       }
       bindScopedInputs(existing);
