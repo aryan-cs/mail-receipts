@@ -43,6 +43,37 @@
           <p class="service-description" id="serviceDescription">Connect the Worker to show tracked mail, live opens, and reminders.</p>
           <p class="service-delivery-warning" id="serviceDeliveryWarning" role="status" hidden></p>
 
+          <div class="tracking-prefs" id="trackingPrefs">
+            <label class="pref-row pref-main">
+              <span>
+                <span class="pref-title">Track sent mail</span>
+                <span class="pref-hint">New tracked messages and reminders</span>
+              </span>
+              <input type="checkbox" role="switch" id="globalTrackingToggle" checked>
+            </label>
+            <label class="pref-row">
+              <span class="pref-title">Track link clicks</span>
+              <input type="checkbox" role="switch" id="linkTrackingToggle" checked>
+            </label>
+            <label class="pref-row">
+              <span class="pref-title">Auto-track new messages</span>
+              <input type="checkbox" role="switch" id="autoTrackToggle" checked>
+            </label>
+            <div class="pref-reminders" role="group" aria-label="Unopened reminders">
+              <label class="pref-chip"><input type="checkbox" id="reminder24Toggle" checked> 24h reminder</label>
+              <label class="pref-chip"><input type="checkbox" id="reminder48Toggle" checked> 48h reminder</label>
+              <label class="pref-chip"><input type="checkbox" id="reminder72Toggle" checked> 72h reminder</label>
+            </div>
+            <p class="pref-message" id="trackingPrefsMessage" role="status" aria-live="polite"></p>
+          </div>
+
+          <div class="service-stats" id="serviceStats" hidden>
+            <div class="service-stat"><span class="service-stat-number" id="svcTotalCount">0</span><span class="service-stat-label">Tracked</span></div>
+            <div class="service-stat"><span class="service-stat-number" id="svcOpenedCount">0</span><span class="service-stat-label">Opened</span></div>
+            <div class="service-stat"><span class="service-stat-number" id="svcClickedCount">0</span><span class="service-stat-label">Clicked</span></div>
+            <div class="service-stat"><span class="service-stat-number" id="svcUnopenedCount">0</span><span class="service-stat-label">Unopened</span></div>
+          </div>
+
           <details class="service-settings" id="serviceSettings" open>
             <summary>Settings</summary>
             <form class="service-config" id="serviceConfigForm" novalidate>
@@ -73,11 +104,46 @@
             </button>
           </div>
 
+          <div class="service-search-row">
+            <input class="service-search" id="serviceSearch" type="search" placeholder="Search subject or recipient" aria-label="Search tracked messages">
+          </div>
+          <div class="filters service-filters" id="serviceFilters" aria-label="Filter tracked messages">
+            <button class="filter is-active" type="button" data-service-filter="all" aria-pressed="true">All</button>
+            <button class="filter" type="button" data-service-filter="opened" aria-pressed="false">Opened</button>
+            <button class="filter" type="button" data-service-filter="clicked" aria-pressed="false">Clicked</button>
+            <button class="filter" type="button" data-service-filter="unopened" aria-pressed="false">Unopened</button>
+            <button class="filter" type="button" data-service-filter="pending" aria-pressed="false">Pending</button>
+          </div>
+
           <ol class="service-message-list" id="serviceMessageList" aria-label="Messages tracked by your service" hidden></ol>
           <div class="service-empty" id="serviceEmptyState" role="status" aria-live="polite">
             <h3 id="serviceEmptyTitle">Checking service setup</h3>
             <p id="serviceEmptyDescription">Loading saved configuration.</p>
           </div>
+
+          <details class="templates-panel" id="templatesPanel">
+            <summary>Templates</summary>
+            <div class="templates-body">
+              <ol class="template-list" id="templateList" aria-label="Saved templates"></ol>
+              <p class="template-empty" id="templateEmpty" role="status">No templates yet. Save one below to reuse it in Gmail compose.</p>
+              <form class="template-form" id="templateForm" novalidate>
+                <input type="hidden" id="templateId">
+                <label for="templateName">Name</label>
+                <input id="templateName" type="text" placeholder="Follow-up" autocomplete="off">
+                <label for="templateSubject">Subject</label>
+                <input id="templateSubject" type="text" placeholder="Subject line" autocomplete="off">
+                <label for="templateBodyText">Body text</label>
+                <textarea id="templateBodyText" rows="4" placeholder="Plain text body"></textarea>
+                <label for="templateBodyHtml">Body HTML (optional)</label>
+                <textarea id="templateBodyHtml" rows="3" placeholder="<p>HTML body</p>"></textarea>
+                <div class="service-form-actions">
+                  <button class="primary-button" id="saveTemplateButton" type="submit">Save template</button>
+                  <button class="secondary-button" id="newTemplateButton" type="button">New</button>
+                  <span class="service-message" id="templateMessage" role="status" aria-live="polite"></span>
+                </div>
+              </form>
+            </div>
+          </details>
         </section>
 
         <section class="overview" aria-labelledby="overviewTitle">

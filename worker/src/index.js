@@ -37,8 +37,82 @@ function readable(row) {
   return {
     id: row.id, subject: row.subject, recipients: JSON.parse(row.recipients),
     createdAt: row.created_at, sentAt: row.sent_at, firstOpenAt: row.first_open_at,
-    lastOpenAt: row.last_open_at, openCount: row.open_count
+    lastOpenAt: row.last_open_at, openCount: row.open_count,
+    clickCount: Number.isFinite(Number(row.click_count)) ? Number(row.click_count) : 0
   };
+}
+
+function readableTemplate(row) {
+  return {
+    id: row.id, name: row.name, subject: row.subject,
+    bodyHtml: row.body_html, bodyText: row.body_text,
+    createdAt: row.created_at, updatedAt: row.updated_at
+  };
+}
+
+const SETTING_KEYS = {
+  globalTrackingEnabled: 'global_tracking_enabled',
+  linkTrackingEnabled: 'link_tracking_enabled',
+  reminder24Enabled: 'reminder_24_enabled',
+  reminder48Enabled: 'reminder_48_enabled',
+  reminder72Enabled: 'reminder_72_enabled',
+  autoTrackEnabled: 'auto_track_enabled'
+};
+const REMINDER_SETTING = {
+  reminder24: 'reminder24Enabled',
+  reminder48: 'reminder48Enabled',
+  reminder72: 'reminder72Enabled'
+};
+
+async function getSettings(env) {
+  const settings = {
+    globalTrackingEnabled: true,
+    linkTrackingEnabled: true,
+    reminder24Enabled: true,
+    reminder48Enabled: true,
+    reminder72Enabled: true,
+    autoTrackEnabled: true
+  };
+  try {
+    const result = await env.DB.prepare('SELECT key, value FROM settings').all();
+    for (const row of result.results) {
+      for (const [camel, snake] of Object.entries(SETTING_KEYS)) {
+        if (row.key === snake) settings[camel] = row.value !== 'false';
+      }
+    }
+  } catch { /* Settings table is created by migration 0003; defaults apply before it runs. */ }
+  return settings;
+}
+
+async function updateSettings(env, patch) {
+  const stamp = now();
+  const statements = [];
+  for (const [camel, snake] of Object.entries(SETTING_KEYS)) {
+    if (typeof patch?.[camel] !== 'boolean') continue;
+    statements.push(env.DB.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+      .bind(snake, patch[camel] ? 'true' : 'false', stamp));
+  }
+  if (!statements.length) return null;
+  await env.DB.batch(statements);
+  return getSettings(env);
+}
+
+function isSafeHttpUrl(value) {
+  if (typeof value !== 'string' || value.length < 1 || value.length > 2048) return false;
+  try {
+    const url = new URL(value);
+    return (url.protocol === 'http:' || url.protocol === 'https:') && !url.username && !url.password;
+  } catch { return false; }
+}
+
+async function hashIp(request) {
+  const ip = request.headers.get('cf-connecting-ip') || '';
+  if (!ip) return null;
+  try {
+    const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(`mail-view:${ip}`));
+    return Array.from(new Uint8Array(digest)).map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+  } catch { return null; }
 }
 
 async function bodyJson(request) {
@@ -52,12 +126,15 @@ async function broadcast(env, event) {
   });
 }
 
-async function recordOpen(env, id) {
+async function recordOpen(env, id, userAgent = null) {
   const stamp = now();
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE messages SET
       first_open_at = COALESCE(first_open_at, ?), last_open_at = ?, open_count = open_count + 1
-      WHERE id = ? AND sent_at IS NOT NULL RETURNING *`).bind(stamp, stamp, id),
+      WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING *`).bind(stamp, stamp, id),
+    env.DB.prepare(`INSERT INTO open_events (id, message_id, opened_at, user_agent)
+      SELECT ?, id, ?, ? FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+      .bind(crypto.randomUUID(), stamp, userAgent, id),
     env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
       (id, message_id, kind, due_at, next_attempt_at)
       SELECT ?, id, 'open', first_open_at, first_open_at
@@ -71,6 +148,217 @@ async function recordOpen(env, id) {
     first: row.open_count === 1, firstOpenAt: row.first_open_at,
     lastOpenAt: row.last_open_at, openCount: row.open_count };
   await Promise.allSettled([broadcast(env, event), deliverDue(env, `open:${id}`)]);
+}
+
+async function recordClick(env, link, request) {
+  const stamp = now();
+  const clickId = crypto.randomUUID();
+  const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
+  const ipHash = await hashIp(request);
+  await env.DB.batch([
+    env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash)
+      VALUES (?, ?, ?, ?, ?, ?, ?)`)
+      .bind(clickId, link.message_id, link.id, link.url, stamp, userAgent, ipHash),
+    env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled'
+      WHERE message_id = ? AND kind != 'open' AND status = 'pending'`).bind(link.message_id)
+  ]);
+  const countRow = await env.DB.prepare(
+    'SELECT COUNT(*) AS n FROM clicks WHERE message_id = ?').bind(link.message_id).first();
+  const message = await env.DB.prepare('SELECT subject FROM messages WHERE id = ?')
+    .bind(link.message_id).first();
+  const event = {
+    type: 'click', id: link.message_id, linkId: link.id, url: link.url,
+    subject: message?.subject || '', clickedAt: stamp,
+    clickCount: Number(countRow?.n || 0)
+  };
+  await Promise.allSettled([broadcast(env, event)]);
+  return event;
+}
+
+function isSelfViewRequest(request) {
+  // Conservative self-open suppression: a pixel fetched by the sender's own
+  // Gmail web view carries a mail.google.com Referer. Recipient mail clients
+  // do not send that Referer, so their opens are still counted. Image proxies
+  // that strip Referer (for example Gmail's image proxy on the recipient side,
+  // or Apple Mail Privacy Protection prefetch) cannot be told apart from a
+  // real recipient open here; those opens can still register. See the final
+  // report notes for the remaining proxy limitations.
+  const referer = request.headers.get('referer') || '';
+  if (!referer) return false;
+  try {
+    return new URL(referer).hostname === 'mail.google.com';
+  } catch { return false; }
+}
+
+function bestTimeDateString(year, month, day) {
+  return `${year}-${String(month).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function bestTimeHourLabel(hour) {
+  const suffix = hour < 12 ? 'AM' : 'PM';
+  const h = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h}:00 ${suffix}`;
+}
+
+async function getBestTime(env, offsetMinutes) {
+  const offset = Number.isFinite(offsetMinutes) ? Math.max(-720, Math.min(840, Math.trunc(offsetMinutes))) : 0;
+  let openedRows = [];
+  try {
+    const result = await env.DB.prepare(
+      'SELECT opened_at FROM open_events ORDER BY opened_at DESC LIMIT 5000').all();
+    openedRows = result.results || [];
+  } catch { openedRows = []; }
+  const byWeekdayCount = [0, 0, 0, 0, 0, 0, 0];
+  const byHourCount = new Array(24).fill(0);
+  const matrix = Array.from({ length: 7 }, () => new Array(24).fill(0));
+  let sampleSize = 0;
+  for (const row of openedRows) {
+    const ms = Date.parse(row.opened_at || '');
+    if (!Number.isFinite(ms)) continue;
+    const local = new Date(ms + offset * 60_000);
+    const weekday = local.getUTCDay();
+    const hour = local.getUTCHours();
+    byWeekdayCount[weekday] += 1;
+    byHourCount[hour] += 1;
+    matrix[weekday][hour] += 1;
+    sampleSize += 1;
+  }
+  const nowLocalMs = Date.now() + offset * 60_000;
+  const nowLocal = new Date(nowLocalMs);
+  function nextOccurrence(weekday, hour) {
+    for (let add = 0; add < 15; add += 1) {
+      const candidate = new Date(Date.UTC(nowLocal.getUTCFullYear(), nowLocal.getUTCMonth(), nowLocal.getUTCDate() + add, hour, 0, 0));
+      if (candidate.getUTCDay() !== weekday) continue;
+      if (candidate.getTime() <= nowLocalMs + 30 * 60_000) continue;
+      return bestTimeDateString(candidate.getUTCFullYear(), candidate.getUTCMonth() + 1, candidate.getUTCDate());
+    }
+    return null;
+  }
+  function suggestionFor(weekday, hour, opens, source) {
+    const date = nextOccurrence(weekday, hour);
+    if (!date) return null;
+    const dayDate = new Date(`${date}T12:00:00Z`);
+    const weekdayLabel = dayDate.toLocaleDateString('en-US', { weekday: 'short', timeZone: 'UTC' });
+    const dateLabel = dayDate.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+    return {
+      date, hour, minute: 0, weekday, opens, source,
+      label: `${weekdayLabel}, ${dateLabel} at ${bestTimeHourLabel(hour)}`
+    };
+  }
+  const combos = [];
+  for (let weekday = 0; weekday < 7; weekday += 1) {
+    for (let hour = 0; hour < 24; hour += 1) {
+      if (matrix[weekday][hour] > 0) combos.push({ weekday, hour, opens: matrix[weekday][hour] });
+    }
+  }
+  combos.sort((a, b) => b.opens - a.opens || a.hour - b.hour || a.weekday - b.weekday);
+  const useHistory = sampleSize >= 20 && combos.length > 0 && combos[0].opens >= 2;
+  let suggestions = [];
+  if (useHistory) {
+    const seen = new Set();
+    for (const combo of combos) {
+      const suggestion = suggestionFor(combo.weekday, combo.hour, combo.opens, 'history');
+      if (!suggestion || seen.has(suggestion.date + 'T' + suggestion.hour)) continue;
+      seen.add(suggestion.date + 'T' + suggestion.hour);
+      suggestions.push(suggestion);
+      if (suggestions.length >= 3) break;
+    }
+  }
+  if (!suggestions.length) {
+    // Fallback slots only: the next business mornings. These are not derived
+    // from recorded opens and are never labelled as history.
+    for (let add = 1; suggestions.length < 3 && add < 8; add += 1) {
+      const candidate = new Date(Date.UTC(nowLocal.getUTCFullYear(), nowLocal.getUTCMonth(), nowLocal.getUTCDate() + add, 9, 0, 0));
+      const weekday = candidate.getUTCDay();
+      if (weekday === 0 || weekday === 6) continue;
+      if (candidate.getTime() <= nowLocalMs + 30 * 60_000) continue;
+      const suggestion = suggestionFor(weekday, 9, null, 'fallback');
+      if (suggestion) suggestions.push(suggestion);
+    }
+  }
+  return {
+    source: useHistory && suggestions.length && suggestions[0].source === 'history' ? 'history' : 'fallback',
+    sampleSize,
+    utcOffsetMinutes: offset,
+    suggestions,
+    byWeekday: byWeekdayCount.map((count, weekday) => ({ weekday, count })),
+    byHour: byHourCount.map((count, hour) => ({ hour, count }))
+  };
+}
+
+
+function analyzeOpens(openedRows, offsetMinutes) {
+  const offset = Number.isFinite(offsetMinutes) ? Math.max(-720, Math.min(840, Math.trunc(offsetMinutes))) : 0;
+  const byWeekdayCount = [0,0,0,0,0,0,0];
+  const byHourCount = new Array(24).fill(0);
+  const matrix = Array.from({length:7},()=>new Array(24).fill(0));
+  let sampleSize=0;
+  for (const row of openedRows) {
+    const ms = Date.parse(row.opened_at||'');
+    if(!Number.isFinite(ms)) continue;
+    const local = new Date(ms+offset*60000);
+    const wd=local.getUTCDay(), hr=local.getUTCHours();
+    byWeekdayCount[wd]++; byHourCount[hr]++; matrix[wd][hr]++; sampleSize++;
+  }
+  const combos=[];
+  for(let wd=0;wd<7;wd++) for(let hr=0;hr<24;hr++) if(matrix[wd][hr]>0) combos.push({weekday:wd,hour:hr,opens:matrix[wd][hr]});
+  combos.sort((a,b)=>b.opens-a.opens||a.hour-b.hour||a.weekday-b.weekday);
+  return {offset, byWeekdayCount, byHourCount, matrix, sampleSize, combos,
+    useHistory: sampleSize>=20 && combos.length>0 && combos[0].opens>=2};
+}
+function localParts(ms, offset){
+  const d=new Date(ms+offset*60000);
+  return {year:d.getUTCFullYear(), month:d.getUTCMonth()+1, day:d.getUTCDate(), weekday:d.getUTCDay(), hour:d.getUTCHours(), minute:d.getUTCMinutes(), dateStr: bestTimeDateString(d.getUTCFullYear(), d.getUTCMonth()+1, d.getUTCDate())};
+}
+function mondayOf(dateStr){
+  const d=new Date(dateStr+'T12:00:00Z');
+  if(!Number.isFinite(d.getTime())) return null;
+  const shift=(d.getUTCDay()+6)%7;
+  d.setUTCDate(d.getUTCDate()-shift);
+  return bestTimeDateString(d.getUTCFullYear(), d.getUTCMonth()+1, d.getUTCDate());
+}
+async function getCalendar(env, offsetMinutes, dateStr){
+  const offset = Number.isFinite(offsetMinutes)?Math.max(-720,Math.min(840,Math.trunc(offsetMinutes))):0;
+  const nowLocal = localParts(Date.now(), offset);
+  const wanted = (typeof dateStr==='string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) && mondayOf(dateStr)) ? mondayOf(dateStr) : mondayOf(nowLocal.dateStr);
+  let openedRows=[], msgRows=[];
+  try{ openedRows=(await env.DB.prepare('SELECT opened_at FROM open_events ORDER BY opened_at DESC LIMIT 5000').all()).results||[]; }catch{ openedRows=[]; }
+  try{ msgRows=(await env.DB.prepare('SELECT sent_at FROM messages WHERE sent_at IS NOT NULL').all()).results||[]; }catch{ msgRows=[]; }
+  const a=analyzeOpens(openedRows, offset);
+  const days=[];
+  for(let i=0;i<7;i++){
+    const base=new Date(wanted+'T12:00:00Z'); base.setUTCDate(base.getUTCDate()+i);
+    const ds=bestTimeDateString(base.getUTCFullYear(),base.getUTCMonth()+1,base.getUTCDate());
+    days.push({date:ds, weekday:base.getUTCDay(), sentCount:0, scheduledCount:0, openCount:0,
+      sentByHour:new Array(24).fill(0), scheduledByHour:new Array(24).fill(0), opensByHour:new Array(24).fill(0)});
+  }
+  const byDate=new Map(days.map(d=>[d.date,d]));
+  const nowMs=Date.now();
+  for(const r of msgRows){
+    const ms=Date.parse(r.sent_at||''); if(!Number.isFinite(ms)) continue;
+    const p=localParts(ms,offset); const day=byDate.get(p.dateStr); if(!day) continue;
+    if(ms<=nowMs){ day.sentCount++; day.sentByHour[p.hour]++; } else { day.scheduledCount++; day.scheduledByHour[p.hour]++; }
+  }
+  for(const r of openedRows){
+    const ms=Date.parse(r.opened_at||''); if(!Number.isFinite(ms)) continue;
+    const p=localParts(ms,offset); const day=byDate.get(p.dateStr); if(!day) continue;
+    day.openCount++; day.opensByHour[p.hour]++;
+  }
+  // suggestions reuse analysis: prefer history combos, else fallback weekday 9am in/after this week
+  const suggestions=[];
+  if(a.useHistory){
+    for(const c of a.combos){
+      // next occurrence at/after week start that is future
+      for(const day of days){ if(day.weekday===c.weekday){ suggestions.push({date:day.date,hour:c.hour,minute:0,weekday:c.weekday,opens:c.opens,source:'history',label:`${day.date} at ${bestTimeHourLabel(c.hour)}`}); break; } }
+      if(suggestions.length>=3) break;
+    }
+  }
+  if(!suggestions.length){
+    for(const day of days){ if(day.weekday>=1&&day.weekday<=5) suggestions.push({date:day.date,hour:9,minute:0,weekday:day.weekday,opens:null,source:'fallback',label:`${day.date} at 9:00 AM`}); if(suggestions.length>=3) break; }
+  }
+  return {source:a.useHistory?'history':'fallback', sampleSize:a.sampleSize, utcOffsetMinutes:offset,
+    weekStart:wanted, days, bestCombos:a.combos.slice(0,10), suggestions,
+    byWeekday:a.byWeekdayCount.map((count,weekday)=>({weekday,count})), byHour:a.byHourCount.map((count,hour)=>({hour,count}))};
 }
 
 function emailFor(job) {
@@ -222,10 +510,23 @@ export default {
         // Check on request arrival, so a pixel fetched before the send marker cannot be counted later.
         try {
           const row = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first();
-          if (row?.sent_at) ctx.waitUntil(recordOpen(env, id).catch(error => console.error('Open processing failed', error)));
+          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request)) ctx.waitUntil(recordOpen(env, id, (request.headers.get('user-agent') || '').slice(0, 512) || null).catch(error => console.error('Open processing failed', error)));
         } catch (error) { console.error('Pixel lookup failed', error); }
       }
       return pixel();
+    }
+    const clickMatch = url.pathname.match(/^\/r\/([0-9a-f-]{36})$/i);
+    if (request.method === 'GET' && clickMatch) {
+      const link = await env.DB.prepare(`SELECT l.id, l.message_id, l.url, m.sent_at, m.subject
+        FROM links l JOIN messages m ON m.id = l.message_id WHERE l.id = ?`)
+        .bind(clickMatch[1]).first();
+      if (!link) return json({ error: 'Not found' }, 404);
+      if (link.sent_at && Date.parse(link.sent_at) <= Date.now()) {
+        ctx.waitUntil(recordClick(env, link, request).catch(error => console.error('Click processing failed', error)));
+      }
+      return new Response(null, { status: 302, headers: {
+        location: link.url, 'cache-control': 'no-store, no-cache, must-revalidate, max-age=0'
+      } });
     }
     if (!url.pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
     if (url.pathname === '/api/live' && request.headers.get('upgrade')?.toLowerCase() === 'websocket') {
@@ -240,12 +541,31 @@ export default {
           !body.recipients.every(x => typeof x === 'string' && x.trim() && x.length <= 320)) {
         return json({ error: 'Valid subject and recipients are required' }, 400);
       }
+      if (body.links !== undefined &&
+          (!Array.isArray(body.links) || body.links.length > 50 || !body.links.every(isSafeHttpUrl))) {
+        return json({ error: 'Valid links are required' }, 400);
+      }
+      const settings = await getSettings(env);
+      if (!settings.globalTrackingEnabled) {
+        return json({ error: 'Tracking is turned off in settings' }, 403);
+      }
       const id = crypto.randomUUID();
       const createdAt = now();
       const recipients = body.recipients.map(x => x.trim());
-      await env.DB.prepare(`INSERT INTO messages (id, subject, recipients, created_at)
-        VALUES (?, ?, ?, ?)`).bind(id, body.subject.trim(), JSON.stringify(recipients), createdAt).run();
-      return json({ id, pixelUrl: `${url.origin}/p/${id}.gif` }, 201);
+      const wantedLinks = settings.linkTrackingEnabled ? (body.links || []) : [];
+      const linkRows = wantedLinks.map(linkUrl => ({ id: crypto.randomUUID(), url: linkUrl }));
+      const statements = [
+        env.DB.prepare(`INSERT INTO messages (id, subject, recipients, created_at)
+          VALUES (?, ?, ?, ?)`).bind(id, body.subject.trim(), JSON.stringify(recipients), createdAt),
+        ...linkRows.map(link => env.DB.prepare(`INSERT INTO links (id, message_id, url, created_at)
+          VALUES (?, ?, ?, ?)`).bind(link.id, id, link.url, createdAt))
+      ];
+      await env.DB.batch(statements);
+      return json({
+        id,
+        pixelUrl: `${url.origin}/p/${id}.gif`,
+        links: linkRows.map(link => ({ id: link.id, url: link.url, redirectUrl: `${url.origin}/r/${link.id}` }))
+      }, 201);
     }
     const sentMatch = url.pathname.match(/^\/api\/messages\/([0-9a-f-]+)\/sent$/i);
     if (request.method === 'POST' && sentMatch) {
@@ -262,14 +582,25 @@ export default {
             body.recipients.length > 100 || !body.recipients.every(x => typeof x === 'string' && x.trim() && x.length <= 320)))) {
         return json({ error: 'Invalid subject or recipients' }, 400);
       }
-      const stamp = now();
+      let scheduledAt = null;
+      if (body.scheduledAt !== undefined && body.scheduledAt !== null) {
+        if (typeof body.scheduledAt !== 'string') return json({ error: 'Invalid scheduledAt' }, 400);
+        const parsed = Date.parse(body.scheduledAt);
+        if (!Number.isFinite(parsed) || parsed > Date.now() + 366 * 24 * 60 * 60_000) {
+          return json({ error: 'Invalid scheduledAt' }, 400);
+        }
+        scheduledAt = new Date(parsed).toISOString();
+      }
+      const stamp = scheduledAt || now();
       const subject = body.subject?.trim() ?? null;
       const recipients = body.recipients?.length ? body.recipients.map(x => x.trim()) : null;
+      const reminderSettings = await getSettings(env);
+      const enabledReminders = REMINDERS.filter(([kind]) => reminderSettings[REMINDER_SETTING[kind]]);
       await env.DB.batch([
         env.DB.prepare(`UPDATE messages SET sent_at = ?, subject = COALESCE(?, subject),
           recipients = COALESCE(?, recipients) WHERE id = ? AND sent_at IS NULL`)
           .bind(stamp, subject, recipients ? JSON.stringify(recipients) : null, id),
-        ...REMINDERS.map(([kind, hours]) => env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
+        ...enabledReminders.map(([kind, hours]) => env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
           (id, message_id, kind, due_at, next_attempt_at)
           SELECT ?, id, ?, strftime('%Y-%m-%dT%H:%M:%fZ', sent_at, ?),
             strftime('%Y-%m-%dT%H:%M:%fZ', sent_at, ?)
@@ -280,8 +611,140 @@ export default {
       return row ? json({ id, sentAt: row.sent_at }) : json({ error: 'Not found' }, 404);
     }
     if (request.method === 'GET' && url.pathname === '/api/messages') {
-      const result = await env.DB.prepare('SELECT * FROM messages ORDER BY created_at DESC LIMIT 1000').all();
+      const result = await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM clicks c
+        WHERE c.message_id = m.id) AS click_count FROM messages m
+        ORDER BY m.created_at DESC LIMIT 1000`).all();
       return json({ rows: result.results.map(readable) });
+    }
+    const detailMatch = url.pathname.match(/^\/api\/messages\/([0-9a-f-]+)$/i);
+    if (request.method === 'GET' && detailMatch) {
+      const id = detailMatch[1];
+      if (!isId(id)) return json({ error: 'Not found' }, 404);
+      const row = await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM clicks c
+        WHERE c.message_id = m.id) AS click_count FROM messages m WHERE m.id = ?`).bind(id).first();
+      if (!row) return json({ error: 'Not found' }, 404);
+      const [clickRows, linkRows, openRows] = await Promise.all([
+        env.DB.prepare('SELECT * FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC').bind(id).all(),
+        env.DB.prepare(`SELECT l.*, (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id) AS click_count,
+          (SELECT MAX(c2.clicked_at) FROM clicks c2 WHERE c2.link_id = l.id) AS last_clicked_at
+          FROM links l WHERE l.message_id = ? ORDER BY l.created_at`).bind(id).all(),
+        env.DB.prepare('SELECT opened_at FROM open_events WHERE message_id = ? ORDER BY opened_at').bind(id).all()
+      ]);
+      const base = readable(row);
+      const clicks = clickRows.results.map(c => ({
+        id: c.id, linkId: c.link_id, url: c.url, clickedAt: c.clicked_at
+      }));
+      const links = linkRows.results.map(l => ({
+        id: l.id, url: l.url, clickCount: Number(l.click_count || 0), lastClickedAt: l.last_clicked_at
+      }));
+      const timeline = [];
+      if (base.createdAt) timeline.push({ type: 'created', at: base.createdAt });
+      if (base.sentAt) timeline.push({ type: 'sent', at: base.sentAt });
+      if (openRows.results.length) {
+        for (const open of openRows.results) timeline.push({ type: 'opened', at: open.opened_at });
+      } else {
+        if (base.firstOpenAt) timeline.push({ type: 'opened', at: base.firstOpenAt });
+        if (base.lastOpenAt && base.lastOpenAt !== base.firstOpenAt) {
+          timeline.push({ type: 'opened', at: base.lastOpenAt });
+        }
+      }
+      for (const click of clicks) {
+        timeline.push({ type: 'clicked', at: click.clickedAt, url: click.url, linkId: click.linkId, clickId: click.id });
+      }
+      timeline.sort((a, b) => String(a.at).localeCompare(String(b.at)));
+      return json({ ...base, clicks, links, timeline });
+    }
+    const linksMatch = url.pathname.match(/^\/api\/messages\/([0-9a-f-]+)\/links$/i);
+    if (request.method === 'GET' && linksMatch) {
+      const id = linksMatch[1];
+      if (!isId(id)) return json({ error: 'Not found' }, 404);
+      const exists = await env.DB.prepare('SELECT id FROM messages WHERE id = ?').bind(id).first();
+      if (!exists) return json({ error: 'Not found' }, 404);
+      const linkRows = await env.DB.prepare(`SELECT l.*, (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id) AS click_count,
+        (SELECT MAX(c2.clicked_at) FROM clicks c2 WHERE c2.link_id = l.id) AS last_clicked_at
+        FROM links l WHERE l.message_id = ? ORDER BY l.created_at`).bind(id).all();
+      return json({ links: linkRows.results.map(l => ({
+        id: l.id, url: l.url, clickCount: Number(l.click_count || 0), lastClickedAt: l.last_clicked_at
+      })) });
+    }
+    if (request.method === 'GET' && url.pathname === '/api/analytics/best-time-calendar') {
+      const rawOffset = Number(url.searchParams.get('utcOffsetMinutes'));
+      return json(await getCalendar(env, Number.isFinite(rawOffset) ? rawOffset : 0, url.searchParams.get('date') || ''));
+    }
+    if (request.method === 'GET' && url.pathname === '/api/analytics/best-time') {
+      const rawOffset = Number(url.searchParams.get('utcOffsetMinutes'));
+      return json(await getBestTime(env, Number.isFinite(rawOffset) ? rawOffset : 0));
+    }
+    if (url.pathname === '/api/settings' && request.method === 'GET') {
+      return json({ settings: await getSettings(env) });
+    }
+    if (url.pathname === '/api/settings' && request.method === 'PUT') {
+      const body = await bodyJson(request);
+      const patch = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
+      if (!patch) return json({ error: 'Invalid settings' }, 400);
+      const updated = await updateSettings(env, patch);
+      if (!updated) return json({ error: 'No valid settings supplied' }, 400);
+      return json({ settings: updated });
+    }
+    const templateMatch = url.pathname.match(/^\/api\/templates\/([0-9a-f-]+)$/i);
+    if (request.method === 'GET' && url.pathname === '/api/templates') {
+      const result = await env.DB.prepare('SELECT * FROM templates ORDER BY updated_at DESC').all();
+      return json({ templates: result.results.map(readableTemplate) });
+    }
+    if (request.method === 'POST' && url.pathname === '/api/templates') {
+      const body = await bodyJson(request);
+      const valid = body && typeof body.name === 'string' && body.name.trim() &&
+        body.name.length <= 120 &&
+        (body.subject === undefined || body.subject === null ||
+          (typeof body.subject === 'string' && body.subject.length <= 998)) &&
+        (body.bodyHtml === undefined || body.bodyHtml === null ||
+          (typeof body.bodyHtml === 'string' && body.bodyHtml.length <= 100000)) &&
+        (body.bodyText === undefined || body.bodyText === null ||
+          (typeof body.bodyText === 'string' && body.bodyText.length <= 100000));
+      if (!valid) return json({ error: 'Valid template name and content are required' }, 400);
+      const clash = await env.DB.prepare('SELECT id FROM templates WHERE name = ?')
+        .bind(body.name.trim()).first();
+      if (clash) return json({ error: 'A template with that name already exists' }, 409);
+      const id = crypto.randomUUID();
+      const stamp = now();
+      await env.DB.prepare(`INSERT INTO templates (id, name, subject, body_html, body_text, created_at, updated_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?)`)
+        .bind(id, body.name.trim(), body.subject?.trim() || null,
+          body.bodyHtml || null, body.bodyText || null, stamp, stamp).run();
+      const row = await env.DB.prepare('SELECT * FROM templates WHERE id = ?').bind(id).first();
+      return json({ template: readableTemplate(row) }, 201);
+    }
+    if (request.method === 'PUT' && templateMatch) {
+      const id = templateMatch[1];
+      if (!isId(id)) return json({ error: 'Not found' }, 404);
+      const body = await bodyJson(request);
+      const valid = body && typeof body.name === 'string' && body.name.trim() &&
+        body.name.length <= 120 &&
+        (body.subject === undefined || body.subject === null ||
+          (typeof body.subject === 'string' && body.subject.length <= 998)) &&
+        (body.bodyHtml === undefined || body.bodyHtml === null ||
+          (typeof body.bodyHtml === 'string' && body.bodyHtml.length <= 100000)) &&
+        (body.bodyText === undefined || body.bodyText === null ||
+          (typeof body.bodyText === 'string' && body.bodyText.length <= 100000));
+      if (!valid) return json({ error: 'Valid template name and content are required' }, 400);
+      const exists = await env.DB.prepare('SELECT id FROM templates WHERE id = ?').bind(id).first();
+      if (!exists) return json({ error: 'Not found' }, 404);
+      const clash = await env.DB.prepare('SELECT id FROM templates WHERE name = ? AND id != ?')
+        .bind(body.name.trim(), id).first();
+      if (clash) return json({ error: 'A template with that name already exists' }, 409);
+      await env.DB.prepare(`UPDATE templates SET name = ?, subject = ?, body_html = ?, body_text = ?, updated_at = ?
+        WHERE id = ?`)
+        .bind(body.name.trim(), body.subject?.trim() || null, body.bodyHtml || null,
+          body.bodyText || null, now(), id).run();
+      const row = await env.DB.prepare('SELECT * FROM templates WHERE id = ?').bind(id).first();
+      return json({ template: readableTemplate(row) });
+    }
+    if (request.method === 'DELETE' && templateMatch) {
+      const id = templateMatch[1];
+      if (!isId(id)) return json({ error: 'Not found' }, 404);
+      const deleted = await env.DB.prepare('DELETE FROM templates WHERE id = ?').bind(id).run();
+      if (!deleted.meta.changes) return json({ error: 'Not found' }, 404);
+      return json({ id, deleted: true });
     }
     return json({ error: 'Not found' }, 404);
   },
@@ -290,4 +753,4 @@ export default {
   }
 };
 
-export { recordOpen, deliverDue, tokenEquals, emailFor };
+export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, getBestTime, getCalendar };

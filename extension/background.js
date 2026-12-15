@@ -240,7 +240,12 @@ async function connectLiveSocket() {
       reportConnection(true);
       return;
     }
-    if (!liveConnected || !payload || payload.type !== "open" || typeof payload.id !== "string") return;
+    if (!liveConnected || !payload || typeof payload.id !== "string") return;
+    if (payload.type === "click") {
+      publishClickEvent(payload);
+      return;
+    }
+    if (payload.type !== "open") return;
     publishOpenEvent(payload);
   });
 
@@ -289,6 +294,38 @@ function publishOpenEvent(payload) {
     type: "basic",
     iconUrl: "icons/icon128.png",
     title: "Email opened",
+    message
+  }, () => void chrome.runtime.lastError);
+}
+
+function publishClickEvent(payload) {
+  const event = {
+    id: payload.id,
+    linkId: typeof payload.linkId === "string" ? payload.linkId : null,
+    url: typeof payload.url === "string" ? payload.url.slice(0, 2048) : "",
+    subject: typeof payload.subject === "string" ? payload.subject.slice(0, 120) : "",
+    clickedAt: payload.clickedAt ?? null,
+    clickCount: Number.isFinite(Number(payload.clickCount)) ? Number(payload.clickCount) : 1
+  };
+
+  try {
+    const pending = chrome.runtime.sendMessage({
+      type: "SERVICE_CLICK_EVENT",
+      event
+    });
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+  } catch (_) {
+    // The side panel may be closed; the next list refresh remains authoritative.
+  }
+
+  const notificationId = `mail-view-click-${event.id}-${event.clickCount}`;
+  const message = event.subject
+    ? `${event.subject}${event.clickCount > 1 ? ` \u00b7 ${event.clickCount} clicks` : ""}`
+    : event.clickCount > 1 ? `Click count: ${event.clickCount}` : "A tracked link was clicked.";
+  chrome.notifications.create(notificationId, {
+    type: "basic",
+    iconUrl: "icons/icon128.png",
+    title: "Link clicked",
     message
   }, () => void chrome.runtime.lastError);
 }
@@ -366,7 +403,7 @@ async function flushSentMarks() {
       try {
         const payload = await serviceRequest(`/api/messages/${encodeURIComponent(mark.id)}/sent`, {
           method: "POST",
-          body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients })
+          body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients, ...(mark.scheduledAt ? { scheduledAt: mark.scheduledAt } : {}) })
         }, mark.config);
         results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null };
         delete marks[key];
@@ -388,10 +425,15 @@ async function queueSentMark(message) {
   const recipients = Array.isArray(message.recipients)
     ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
     : [];
+  let scheduledAt = null;
+  if (typeof message.scheduledAt === "string" && message.scheduledAt) {
+    const parsed = Date.parse(message.scheduledAt);
+    if (Number.isFinite(parsed)) scheduledAt = new Date(parsed).toISOString();
+  }
   const key = `${config.serviceUrl}\n${message.id}`;
   await serializeSentQueue(async () => {
     const marks = await pendingSentMarks();
-    marks[key] = { id: message.id, subject, recipients, config };
+    marks[key] = { id: message.id, subject, recipients, config, ...(scheduledAt ? { scheduledAt } : {}) };
     await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
     await setSentAlarm(true);
   });
@@ -441,14 +483,124 @@ async function handleServiceMessage(message) {
         ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
         : [];
       if (!recipients.length) throw new Error("Add at least one recipient before tracking this message.");
+      const links = Array.isArray(message.links)
+        ? message.links.filter(value => typeof value === "string").map(value => value.slice(0, 2048)).slice(0, 50)
+        : [];
       const payload = await serviceRequest("/api/messages", {
         method: "POST",
-        body: JSON.stringify({ subject, recipients })
+        body: JSON.stringify({ subject, recipients, links })
       });
       if (typeof payload.id !== "string" || typeof payload.pixelUrl !== "string") {
         throw new Error("The service did not return a tracking pixel.");
       }
-      return { id: payload.id, pixelUrl: payload.pixelUrl };
+      const returnedLinks = Array.isArray(payload.links)
+        ? payload.links.filter(link => link && typeof link.id === "string" &&
+            typeof link.url === "string" && typeof link.redirectUrl === "string")
+            .map(link => ({ id: link.id, url: link.url, redirectUrl: link.redirectUrl }))
+        : [];
+      return { id: payload.id, pixelUrl: payload.pixelUrl, links: returnedLinks };
+    }
+    case "SERVICE_DETAIL": {
+      if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
+      return await serviceRequest(`/api/messages/${encodeURIComponent(message.id)}`, { method: "GET" });
+    }
+    case "SERVICE_LINKS": {
+      if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
+      const payload = await serviceRequest(`/api/messages/${encodeURIComponent(message.id)}/links`, { method: "GET" });
+      return { links: Array.isArray(payload.links) ? payload.links : [] };
+    }
+    case "SERVICE_GET_SETTINGS": {
+      const payload = await serviceRequest("/api/settings", { method: "GET" });
+      return payload.settings && typeof payload.settings === "object" ? payload.settings : {};
+    }
+    case "SERVICE_UPDATE_SETTINGS": {
+      const allowed = ["globalTrackingEnabled", "linkTrackingEnabled", "reminder24Enabled", "reminder48Enabled", "reminder72Enabled", "autoTrackEnabled"];
+      const patch = {};
+      for (const key of allowed) {
+        if (typeof message.settings?.[key] === "boolean") patch[key] = message.settings[key];
+      }
+      if (!Object.keys(patch).length) throw new Error("No valid settings supplied.");
+      const payload = await serviceRequest("/api/settings", {
+        method: "PUT",
+        body: JSON.stringify(patch)
+      });
+      return payload.settings && typeof payload.settings === "object" ? payload.settings : patch;
+    }
+    case "SERVICE_GET_TEMPLATES": {
+      const payload = await serviceRequest("/api/templates", { method: "GET" });
+      return { templates: Array.isArray(payload.templates) ? payload.templates : [] };
+    }
+    case "SERVICE_SAVE_TEMPLATE": {
+      const template = message.template && typeof message.template === "object" ? message.template : {};
+      const body = {
+        name: typeof template.name === "string" ? template.name.slice(0, 120) : "",
+        subject: typeof template.subject === "string" ? template.subject.slice(0, 998) : null,
+        bodyHtml: typeof template.bodyHtml === "string" ? template.bodyHtml.slice(0, 100000) : null,
+        bodyText: typeof template.bodyText === "string" ? template.bodyText.slice(0, 100000) : null
+      };
+      if (!body.name.trim()) throw new Error("Give the template a name.");
+      const isUpdate = typeof template.id === "string" && template.id;
+      const payload = isUpdate
+        ? await serviceRequest(`/api/templates/${encodeURIComponent(template.id)}`, {
+            method: "PUT", body: JSON.stringify(body)
+          })
+        : await serviceRequest("/api/templates", {
+            method: "POST", body: JSON.stringify(body)
+          });
+      return payload.template && typeof payload.template === "object" ? payload.template : body;
+    }
+    case "SERVICE_DELETE_TEMPLATE": {
+      if (typeof message.id !== "string" || !message.id) throw new Error("Missing template id.");
+      return await serviceRequest(`/api/templates/${encodeURIComponent(message.id)}`, { method: "DELETE" });
+    }
+    case "SERVICE_BEST_TIME": {
+      const rawOffset = Number(message.utcOffsetMinutes);
+      const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
+      const payload = await serviceRequest(`/api/analytics/best-time?utcOffsetMinutes=${offset}`, { method: "GET" });
+      return {
+        source: payload.source === "history" ? "history" : "fallback",
+        sampleSize: Number.isFinite(Number(payload.sampleSize)) ? Number(payload.sampleSize) : 0,
+        suggestions: Array.isArray(payload.suggestions)
+          ? payload.suggestions.filter(item => item && typeof item.date === "string" && Number.isFinite(Number(item.hour)))
+              .map(item => ({
+                date: item.date,
+                hour: Math.max(0, Math.min(23, Math.trunc(Number(item.hour)))),
+                minute: Number.isFinite(Number(item.minute)) ? Number(item.minute) : 0,
+                weekday: Number.isFinite(Number(item.weekday)) ? Number(item.weekday) : null,
+                opens: Number.isFinite(Number(item.opens)) ? Number(item.opens) : null,
+                source: item.source === "history" ? "history" : "fallback",
+                label: typeof item.label === "string" ? item.label.slice(0, 120) : ""
+              })).slice(0, 5)
+          : []
+      };
+    }
+    case "SERVICE_BEST_TIME_CALENDAR": {
+      const rawOffset = Number(message.utcOffsetMinutes);
+      const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
+      const dateParam = typeof message.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(message.date) ? message.date : "";
+      const payload = await serviceRequest(`/api/analytics/best-time-calendar?utcOffsetMinutes=${offset}${dateParam ? `&date=${encodeURIComponent(dateParam)}` : ""}`, { method: "GET" });
+      const numArr = (v) => Array.isArray(v) ? Array.from({length:24},(_,i)=>{const n=Number(v[i]); return Number.isFinite(n)&&n>0?Math.min(9999,Math.trunc(n)):0;}) : new Array(24).fill(0);
+      const days = Array.isArray(payload.days) ? payload.days.filter(d=>d&&typeof d.date==="string").slice(0,7).map(d=>({
+        date:d.date, weekday:Number.isFinite(Number(d.weekday))?Number(d.weekday):null,
+        sentCount:Math.max(0,Math.trunc(Number(d.sentCount)||0)), scheduledCount:Math.max(0,Math.trunc(Number(d.scheduledCount)||0)),
+        openCount:Math.max(0,Math.trunc(Number(d.openCount)||0)),
+        sentByHour:numArr(d.sentByHour), scheduledByHour:numArr(d.scheduledByHour), opensByHour:numArr(d.opensByHour)
+      })) : [];
+      const cleanSug = (arr,max) => Array.isArray(arr) ? arr.filter(i=>i&&typeof i.date==="string"&&Number.isFinite(Number(i.hour))).slice(0,max).map(i=>({
+        date:i.date, hour:Math.max(0,Math.min(23,Math.trunc(Number(i.hour)))), minute:Number.isFinite(Number(i.minute))?Number(i.minute):0,
+        weekday:Number.isFinite(Number(i.weekday))?Number(i.weekday):null,
+        opens:Number.isFinite(Number(i.opens))?Number(i.opens):null,
+        source:i.source==="history"?"history":"fallback", label:typeof i.label==="string"?i.label.slice(0,120):""
+      })) : [];
+      return {
+        source: payload.source==="history"?"history":"fallback",
+        sampleSize:Number.isFinite(Number(payload.sampleSize))?Number(payload.sampleSize):0,
+        utcOffsetMinutes:offset, weekStart:typeof payload.weekStart==="string"?payload.weekStart:"",
+        days, bestCombos:cleanSug([],0),
+        suggestions:cleanSug(payload.suggestions,5),
+        combos:Array.isArray(payload.bestCombos)?payload.bestCombos.slice(0,10).map(c=>({weekday:Number(c.weekday)||0,hour:Math.max(0,Math.min(23,Math.trunc(Number(c.hour)||0))),opens:Math.max(0,Math.trunc(Number(c.opens)||0))})):[],
+        byWeekday:Array.isArray(payload.byWeekday)?payload.byWeekday:[], byHour:Array.isArray(payload.byHour)?payload.byHour:[]
+      };
     }
     case "SERVICE_SENT": {
       if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
@@ -464,8 +616,15 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const isServiceType = typeof type === "string" && type.startsWith("SERVICE_");
   if (!isServiceType) return false;
 
-  const sidePanelOnly = new Set(["SERVICE_GET_CONFIG", "SERVICE_CONFIGURE", "SERVICE_LIST"]);
-  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT"]);
+  const sidePanelOnly = new Set([
+    "SERVICE_GET_CONFIG", "SERVICE_CONFIGURE",
+    "SERVICE_LINKS", "SERVICE_SAVE_TEMPLATE", "SERVICE_DELETE_TEMPLATE"
+  ]);
+  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL"]);
+  const sharedContexts = new Set([
+    "SERVICE_LIST", "SERVICE_DETAIL", "SERVICE_GET_SETTINGS",
+    "SERVICE_UPDATE_SETTINGS", "SERVICE_GET_TEMPLATES", "SERVICE_BEST_TIME", "SERVICE_BEST_TIME_CALENDAR"
+  ]);
   if (sidePanelOnly.has(type) && !extensionPage(sender)) {
     sendResponse({ ok: false, error: "This request is only available from the extension panel." });
     return false;
@@ -473,6 +632,33 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (gmailOnly.has(type) && !gmailPage(sender)) {
     sendResponse({ ok: false, error: "This request is only available from Gmail." });
     return false;
+  }
+  if (sharedContexts.has(type) && !extensionPage(sender) && !gmailPage(sender)) {
+    sendResponse({ ok: false, error: "This request is only available from the extension panel or Gmail." });
+    return false;
+  }
+
+  if (type === "SERVICE_OPEN_PANEL") {
+    if (!gmailPage(sender)) {
+      sendResponse({ ok: false, error: "This request is only available from Gmail." });
+      return false;
+    }
+    (async () => {
+      try {
+        const windowId = sender.tab?.windowId;
+        if (windowId === undefined || windowId === null) throw new Error("Could not find this Chrome window.");
+        const section = message.section === "templates" ? "templates" : "dashboard";
+        await chrome.storage.local.set({
+          mailViewPanelSection: section,
+          mailViewPanelSectionAt: Date.now()
+        });
+        await chrome.sidePanel.open({ windowId });
+        sendResponse({ ok: true, data: { opened: true, section } });
+      } catch (error) {
+        sendResponse({ ok: false, error: String(error?.message || "Could not open the side panel. Use the Mail View toolbar icon.").slice(0, 240) });
+      }
+    })();
+    return true;
   }
 
   handleServiceMessage(message)

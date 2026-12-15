@@ -32,6 +32,32 @@ const elements = {
   serviceEmptyState: document.getElementById('serviceEmptyState'),
   serviceEmptyTitle: document.getElementById('serviceEmptyTitle'),
   serviceEmptyDescription: document.getElementById('serviceEmptyDescription'),
+  globalTrackingToggle: document.getElementById('globalTrackingToggle'),
+  linkTrackingToggle: document.getElementById('linkTrackingToggle'),
+  autoTrackToggle: document.getElementById('autoTrackToggle'),
+  reminder24Toggle: document.getElementById('reminder24Toggle'),
+  reminder48Toggle: document.getElementById('reminder48Toggle'),
+  reminder72Toggle: document.getElementById('reminder72Toggle'),
+  trackingPrefsMessage: document.getElementById('trackingPrefsMessage'),
+  serviceStats: document.getElementById('serviceStats'),
+  svcTotalCount: document.getElementById('svcTotalCount'),
+  svcOpenedCount: document.getElementById('svcOpenedCount'),
+  svcClickedCount: document.getElementById('svcClickedCount'),
+  svcUnopenedCount: document.getElementById('svcUnopenedCount'),
+  serviceSearch: document.getElementById('serviceSearch'),
+  serviceFilters: document.getElementById('serviceFilters'),
+  templatesPanel: document.getElementById('templatesPanel'),
+  templateList: document.getElementById('templateList'),
+  templateEmpty: document.getElementById('templateEmpty'),
+  templateForm: document.getElementById('templateForm'),
+  templateId: document.getElementById('templateId'),
+  templateName: document.getElementById('templateName'),
+  templateSubject: document.getElementById('templateSubject'),
+  templateBodyText: document.getElementById('templateBodyText'),
+  templateBodyHtml: document.getElementById('templateBodyHtml'),
+  saveTemplateButton: document.getElementById('saveTemplateButton'),
+  newTemplateButton: document.getElementById('newTemplateButton'),
+  templateMessage: document.getElementById('templateMessage'),
 };
 
 const state = {
@@ -43,6 +69,11 @@ const state = {
   serviceRows: [],
   serviceGeneration: 0,
   serviceEventTimer: null,
+  serviceFilter: 'all',
+  serviceSearchText: '',
+  serviceDetails: {},
+  templates: [],
+  settingsLoaded: false,
 };
 
 function isGmailUrl(url) {
@@ -338,7 +369,7 @@ function serviceStatus(row) {
   const clicks = Number(row.clickCount);
   if ((Number.isFinite(clicks) && clicks > 0)) return 'clicked';
   if ((Number.isFinite(opens) && opens > 0) || row.firstOpenAt || row.lastOpenAt) return 'opened';
-  if (!row.sentAt) return 'pending';
+  if (!row.sentAt || Date.parse(row.sentAt) > Date.now()) return 'pending';
   return 'tracked';
 }
 
@@ -426,28 +457,330 @@ function makeServiceMessage(row) {
   const meta = makeElement('div', 'service-meta');
   const sentDate = serviceDate(row.sentAt);
   const createdDate = serviceDate(row.createdAt);
-  if (sentDate) meta.append(makeElement('span', '', `Sent ${sentDate}`));
+  if (sentDate) meta.append(makeElement('span', '', `${status === 'pending' && Date.parse(row.sentAt) > Date.now() ? 'Scheduled' : 'Sent'} ${sentDate}`));
   else if (createdDate) meta.append(makeElement('span', '', `Created ${createdDate}`));
   const firstOpen = serviceDate(row.firstOpenAt);
   const lastOpen = serviceDate(row.lastOpenAt);
   if (firstOpen) meta.append(makeElement('span', '', `First open ${firstOpen}`));
   if (lastOpen && lastOpen !== firstOpen) meta.append(makeElement('span', '', `Last open ${lastOpen}`));
   if (meta.childElementCount) item.append(meta);
+
+  const detailWrap = makeElement('div', 'service-detail-wrap');
+  const detailButton = makeElement('button', 'secondary-button service-detail-button', 'Details');
+  detailButton.type = 'button';
+  detailButton.setAttribute('aria-expanded', 'false');
+  const detailBody = makeElement('div', 'service-detail-body');
+  detailBody.hidden = true;
+  detailButton.addEventListener('click', () => { void toggleServiceDetail(row, detailButton, detailBody); });
+  detailWrap.append(detailButton, detailBody);
+  item.append(detailWrap);
   return item;
 }
 
+function renderServiceStats(rows) {
+  const all = Array.isArray(rows) ? rows : [];
+  let opened = 0;
+  let clicked = 0;
+  let unopened = 0;
+  for (const row of all) {
+    const status = serviceStatus(row);
+    if (status === 'clicked') clicked++;
+    if (status === 'opened' || status === 'clicked') opened++;
+    if (status === 'tracked') unopened++;
+  }
+  elements.svcTotalCount.textContent = String(all.length);
+  elements.svcOpenedCount.textContent = String(opened);
+  elements.svcClickedCount.textContent = String(clicked);
+  elements.svcUnopenedCount.textContent = String(unopened);
+  elements.serviceStats.hidden = all.length === 0;
+}
+
+function filteredServiceRows(rows) {
+  const query = state.serviceSearchText.trim().toLowerCase();
+  return rows.filter(row => {
+    const status = serviceStatus(row);
+    if (state.serviceFilter === 'opened' && status !== 'opened') return false;
+    if (state.serviceFilter === 'clicked' && status !== 'clicked') return false;
+    if (state.serviceFilter === 'unopened' && status !== 'tracked') return false;
+    if (state.serviceFilter === 'pending' && status !== 'pending') return false;
+    if (!query) return true;
+    return [row.subject, serviceRecipients(row.recipients)].join(' ').toLowerCase().includes(query);
+  });
+}
+
+function timelineLabel(entry) {
+  switch (entry?.type) {
+    case 'created': return 'Created';
+    case 'sent': return 'Sent';
+    case 'opened': return 'Opened';
+    case 'clicked': return 'Link clicked';
+    default: return 'Event';
+  }
+}
+
+function renderServiceDetail(detailBody, detail) {
+  detailBody.replaceChildren();
+  const stats = makeElement('div', 'service-detail-stats');
+  const openCount = Number(detail.openCount);
+  const clickCount = Number(detail.clickCount);
+  stats.append(makeElement('span', '', `${Number.isFinite(openCount) ? openCount : 0} opens`));
+  stats.append(makeElement('span', '', `${Number.isFinite(clickCount) ? clickCount : 0} clicks`));
+  detailBody.append(stats);
+
+  const hasLinks = Array.isArray(detail.links) && detail.links.length > 0;
+  if (hasLinks) {
+    detailBody.append(makeElement('p', 'service-detail-heading', 'Links'));
+    const list = makeElement('ul', 'service-detail-links');
+    for (const link of detail.links) {
+      const li = makeElement('li');
+      const urlEl = makeElement('span', 'service-detail-link-url', typeof link.url === 'string' ? link.url : '');
+      urlEl.title = urlEl.textContent;
+      li.append(urlEl);
+      const count = Number(link.clickCount);
+      const countText = `${Number.isFinite(count) ? count : 0} clicks` +
+        (link.lastClickedAt ? ` · last ${serviceDate(link.lastClickedAt)}` : '');
+      li.append(makeElement('span', 'service-detail-link-count', countText));
+      list.append(li);
+    }
+    detailBody.append(list);
+  }
+
+  if (Array.isArray(detail.timeline) && detail.timeline.length) {
+    detailBody.append(makeElement('p', 'service-detail-heading', 'Timeline'));
+    const list = makeElement('ol', 'service-timeline');
+    for (const entry of detail.timeline) {
+      const li = makeElement('li');
+      li.append(makeElement('span', 'timeline-event', timelineLabel(entry)));
+      li.append(makeElement('span', 'timeline-time', serviceDate(entry.at) || ''));
+      if (entry.type === 'clicked' && typeof entry.url === 'string' && entry.url) {
+        const urlEl = makeElement('span', 'timeline-url', entry.url);
+        urlEl.title = entry.url;
+        li.append(urlEl);
+      }
+      list.append(li);
+    }
+    detailBody.append(list);
+  } else if (!hasLinks) {
+    detailBody.append(makeElement('p', 'service-detail-empty', 'No activity recorded yet.'));
+  }
+}
+
+async function toggleServiceDetail(row, button, detailBody) {
+  const opening = detailBody.hidden;
+  detailBody.hidden = !opening;
+  button.setAttribute('aria-expanded', String(opening));
+  button.textContent = opening ? 'Hide details' : 'Details';
+  if (!opening) return;
+  const id = typeof row.id === 'string' ? row.id : '';
+  if (!id) {
+    detailBody.replaceChildren(makeElement('p', 'service-detail-empty', 'Details are not available for this record.'));
+    return;
+  }
+  const cached = state.serviceDetails[id];
+  if (cached?.detail) {
+    renderServiceDetail(detailBody, cached.detail);
+    return;
+  }
+  detailBody.replaceChildren(makeElement('p', 'service-detail-empty', 'Loading details…'));
+  try {
+    const detail = await serviceRequest('SERVICE_DETAIL', {id});
+    if (!detail || typeof detail !== 'object') throw new Error('The service returned incomplete details.');
+    state.serviceDetails[id] = {detail};
+    if (!detailBody.hidden) renderServiceDetail(detailBody, detail);
+  } catch (error) {
+    detailBody.replaceChildren(makeElement('p', 'service-detail-empty', error.message || 'Details are unavailable.'));
+  }
+}
+
 function renderServiceRows(rows) {
+  renderServiceStats(rows);
+  const visible = filteredServiceRows(rows);
   const fragment = document.createDocumentFragment();
-  rows.forEach(row => fragment.append(makeServiceMessage(row)));
+  visible.forEach(row => fragment.append(makeServiceMessage(row)));
   elements.serviceMessageList.replaceChildren(fragment);
-  if (rows.length) {
+  if (visible.length) {
     elements.serviceMessageList.hidden = false;
     elements.serviceEmptyState.hidden = true;
-    elements.serviceListDescription.textContent = `${rows.length} ${rows.length === 1 ? 'record' : 'records'} from your service`;
+    elements.serviceListDescription.textContent = `${visible.length} ${visible.length === 1 ? 'record' : 'records'} from your service`;
   } else {
     elements.serviceMessageList.hidden = true;
-    showServiceEmpty('No tracked messages yet', 'Messages tracked by your service will appear here after they are sent.');
+    if (rows.length === 0) {
+      showServiceEmpty('No tracked messages yet', 'Messages tracked by your service will appear here after they are sent.');
+    } else {
+      showServiceEmpty('No matching messages', 'Try a different search or filter.');
+    }
     elements.serviceListDescription.textContent = 'Records from your configured service';
+  }
+}
+
+function applySettings(settings) {
+  if (!settings || typeof settings !== 'object') return;
+  const map = [
+    ['globalTrackingEnabled', elements.globalTrackingToggle],
+    ['linkTrackingEnabled', elements.linkTrackingToggle],
+    ['autoTrackEnabled', elements.autoTrackToggle],
+    ['reminder24Enabled', elements.reminder24Toggle],
+    ['reminder48Enabled', elements.reminder48Toggle],
+    ['reminder72Enabled', elements.reminder72Toggle],
+  ];
+  for (const [key, el] of map) {
+    if (el && typeof settings[key] === 'boolean') el.checked = settings[key];
+  }
+  state.settingsLoaded = true;
+}
+
+function setTrackingPrefsEnabled(enabled) {
+  for (const el of [elements.globalTrackingToggle, elements.linkTrackingToggle, elements.autoTrackToggle, elements.reminder24Toggle, elements.reminder48Toggle, elements.reminder72Toggle]) {
+    if (el) el.disabled = !enabled;
+  }
+}
+
+function setPrefsMessage(text, status = '') {
+  elements.trackingPrefsMessage.textContent = text;
+  elements.trackingPrefsMessage.dataset.state = status;
+}
+
+function serviceConfigured() {
+  const config = state.serviceConfig;
+  return Boolean(config?.serviceUrl && config.hasApiToken && config.permissionGranted !== false);
+}
+
+async function loadTrackingSettings() {
+  if (!serviceConfigured()) {
+    setTrackingPrefsEnabled(false);
+    return;
+  }
+  try {
+    const settings = await serviceRequest('SERVICE_GET_SETTINGS');
+    applySettings(settings);
+    setTrackingPrefsEnabled(true);
+    setPrefsMessage('');
+  } catch (error) {
+    setTrackingPrefsEnabled(false);
+    setPrefsMessage(error.message || 'Tracking preferences are unavailable.', 'error');
+  }
+}
+
+async function updateSetting(key, value, toggle) {
+  setPrefsMessage('Saving…');
+  try {
+    const settings = await serviceRequest('SERVICE_UPDATE_SETTINGS', {settings: {[key]: value}});
+    applySettings(settings);
+    setPrefsMessage('Saved.');
+  } catch (error) {
+    if (toggle) toggle.checked = !value;
+    setPrefsMessage(error.message || 'Could not save that preference.', 'error');
+  }
+}
+
+function setTemplateMessage(text, status = '') {
+  elements.templateMessage.textContent = text;
+  elements.templateMessage.dataset.state = status;
+}
+
+function resetTemplateForm() {
+  elements.templateId.value = '';
+  elements.templateName.value = '';
+  elements.templateSubject.value = '';
+  elements.templateBodyText.value = '';
+  elements.templateBodyHtml.value = '';
+}
+
+function renderTemplates() {
+  const fragment = document.createDocumentFragment();
+  for (const template of state.templates) {
+    const item = makeElement('li', 'template-card');
+    const header = makeElement('div', 'template-card-top');
+    header.append(makeElement('span', 'template-name', typeof template.name === 'string' ? template.name : 'Untitled'));
+    const actions = makeElement('div', 'template-actions');
+    const edit = makeElement('button', 'secondary-button', 'Edit');
+    edit.type = 'button';
+    edit.addEventListener('click', () => {
+      elements.templateId.value = typeof template.id === 'string' ? template.id : '';
+      elements.templateName.value = typeof template.name === 'string' ? template.name : '';
+      elements.templateSubject.value = typeof template.subject === 'string' ? template.subject : '';
+      elements.templateBodyText.value = typeof template.bodyText === 'string' ? template.bodyText : '';
+      elements.templateBodyHtml.value = typeof template.bodyHtml === 'string' ? template.bodyHtml : '';
+      elements.templatesPanel.open = true;
+      setTemplateMessage('');
+      elements.templateName.focus();
+    });
+    const del = makeElement('button', 'secondary-button template-delete', 'Delete');
+    del.type = 'button';
+    del.addEventListener('click', () => { void deleteTemplate(template, del); });
+    actions.append(edit, del);
+    header.append(actions);
+    item.append(header);
+    if (typeof template.subject === 'string' && template.subject.trim()) {
+      item.append(makeElement('p', 'template-subject', template.subject.trim()));
+    }
+    const preview = typeof template.bodyText === 'string' && template.bodyText.trim()
+      ? template.bodyText.trim()
+      : (typeof template.bodyHtml === 'string' && template.bodyHtml.trim() ? 'HTML body' : '');
+    if (preview) item.append(makeElement('p', 'template-preview', preview));
+    fragment.append(item);
+  }
+  elements.templateList.replaceChildren(fragment);
+  elements.templateEmpty.hidden = state.templates.length > 0;
+  elements.templateList.hidden = state.templates.length === 0;
+}
+
+async function loadTemplates() {
+  if (!serviceConfigured()) {
+    state.templates = [];
+    renderTemplates();
+    return;
+  }
+  try {
+    const data = await serviceRequest('SERVICE_GET_TEMPLATES');
+    state.templates = Array.isArray(data?.templates) ? data.templates : [];
+    renderTemplates();
+    setTemplateMessage('');
+  } catch (error) {
+    setTemplateMessage(error.message || 'Templates are unavailable.', 'error');
+  }
+}
+
+async function deleteTemplate(template, button) {
+  if (typeof template.id !== 'string' || !template.id) return;
+  button.disabled = true;
+  try {
+    await serviceRequest('SERVICE_DELETE_TEMPLATE', {id: template.id});
+    state.templates = state.templates.filter(t => t.id !== template.id);
+    if (elements.templateId.value === template.id) resetTemplateForm();
+    renderTemplates();
+    setTemplateMessage('Template deleted.');
+  } catch (error) {
+    button.disabled = false;
+    setTemplateMessage(error.message || 'Could not delete that template.', 'error');
+  }
+}
+
+async function saveTemplate(event) {
+  event.preventDefault();
+  const name = elements.templateName.value.trim();
+  if (!name) {
+    setTemplateMessage('Give the template a name.', 'error');
+    elements.templateName.focus();
+    return;
+  }
+  const template = {
+    name,
+    subject: elements.templateSubject.value.trim() || null,
+    bodyText: elements.templateBodyText.value || null,
+    bodyHtml: elements.templateBodyHtml.value.trim() || null,
+  };
+  if (elements.templateId.value) template.id = elements.templateId.value;
+  elements.saveTemplateButton.disabled = true;
+  try {
+    await serviceRequest('SERVICE_SAVE_TEMPLATE', {template});
+    resetTemplateForm();
+    await loadTemplates();
+    setTemplateMessage('Template saved.');
+  } catch (error) {
+    setTemplateMessage(error.message || 'Could not save that template.', 'error');
+  } finally {
+    elements.saveTemplateButton.disabled = false;
   }
 }
 
@@ -487,9 +820,13 @@ async function loadServiceRows() {
     elements.serviceSettings.open = false;
     renderServiceRows(state.serviceRows);
     elements.serviceDescription.textContent = 'Live opens and reminders from your tracking service.';
+    void loadTrackingSettings();
+    void loadTemplates();
   } catch (error) {
     if (generation !== state.serviceGeneration) return;
     state.serviceRows = [];
+    renderServiceStats([]);
+    setTrackingPrefsEnabled(false);
     elements.serviceMessageList.replaceChildren();
     setServiceState('Unavailable', 'warning');
     elements.serviceSettings.open = true;
@@ -509,6 +846,8 @@ async function loadServiceConfig() {
     elements.serviceUrl.value = typeof config.serviceUrl === 'string' ? config.serviceUrl : '';
     updateDeliveryWarning(config);
     updateServiceTokenHint();
+    void loadTrackingSettings();
+    void loadTemplates();
     if (config.serviceUrl) {
       await loadServiceRows();
     } else {
@@ -652,13 +991,48 @@ elements.filters.addEventListener('click', event => {
   renderRows();
 });
 
+elements.serviceSearch.addEventListener('input', () => {
+  state.serviceSearchText = elements.serviceSearch.value;
+  renderServiceRows(state.serviceRows);
+});
+elements.serviceFilters.addEventListener('click', event => {
+  const button = event.target.closest('button[data-service-filter]');
+  if (!button) return;
+  state.serviceFilter = button.dataset.serviceFilter;
+  for (const filter of elements.serviceFilters.querySelectorAll('button[data-service-filter]')) {
+    const active = filter === button;
+    filter.classList.toggle('is-active', active);
+    filter.setAttribute('aria-pressed', String(active));
+  }
+  renderServiceRows(state.serviceRows);
+});
+
+const settingToggles = [
+  ['globalTrackingEnabled', elements.globalTrackingToggle],
+  ['linkTrackingEnabled', elements.linkTrackingToggle],
+  ['autoTrackEnabled', elements.autoTrackToggle],
+  ['reminder24Enabled', elements.reminder24Toggle],
+  ['reminder48Enabled', elements.reminder48Toggle],
+  ['reminder72Enabled', elements.reminder72Toggle],
+];
+for (const [key, toggle] of settingToggles) {
+  if (toggle) toggle.addEventListener('change', () => { void updateSetting(key, toggle.checked, toggle); });
+}
+
+elements.templateForm.addEventListener('submit', saveTemplate);
+elements.newTemplateButton.addEventListener('click', () => {
+  resetTemplateForm();
+  setTemplateMessage('');
+  elements.templateName.focus();
+});
+
 if (globalThis.chrome?.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message, sender) => {
     if (message?.type === 'SNAPSHOT_UPDATED' && sender?.tab?.id === state.activeTabId) {
       renderSnapshot(message.snapshot);
       return;
     }
-    if (message?.type === 'SERVICE_OPEN_EVENT' || message?.type === 'SERVICE_SENT_CONFIRMED') {
+    if (message?.type === 'SERVICE_OPEN_EVENT' || message?.type === 'SERVICE_CLICK_EVENT' || message?.type === 'SERVICE_SENT_CONFIRMED') {
       queueServiceRefresh();
       return;
     }
@@ -676,6 +1050,24 @@ if (globalThis.chrome?.runtime?.onMessage) {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshAll();
 });
+
+// A Gmail surface (top-bar panel or compose Best Time/template actions) can
+// ask for a panel section. Honour it once, then clear it.
+if (chrome.storage?.local) {
+  chrome.storage.local.get(['mailViewPanelSection', 'mailViewPanelSectionAt']).then(stored => {
+    const section = stored.mailViewPanelSection;
+    const at = Number(stored.mailViewPanelSectionAt) || 0;
+    if (section && Date.now() - at < 30_000) {
+      if (section === 'templates' && elements.templatesPanel) {
+        elements.templatesPanel.open = true;
+        elements.templatesPanel.scrollIntoView({ block: 'start' });
+      }
+    }
+    if (section) {
+      chrome.storage.local.remove(['mailViewPanelSection', 'mailViewPanelSectionAt']).catch(() => {});
+    }
+  }).catch(() => {});
+}
 
 void refreshGmail();
 void loadServiceConfig();

@@ -1,8 +1,19 @@
 # Mail View
 
-Mail View is a Chrome side panel for Gmail. It shows your own tracked messages and mirrors the open status already visible in Gmail from TrackMailBox and Mailtrack by Mailsuite. For new messages, its **Track opens** control inserts a one-pixel tracking image without a promotional text footer.
+Mail View is a Chrome extension for Gmail with two surfaces: controls inside Gmail itself, and a Chrome side panel. Inside Gmail you get a header toggle panel, compose tracking controls, Best Time scheduling, and status badges in Sent and Scheduled. The side panel shows your own tracked messages, search and filters, per-message details, templates, and settings. It also mirrors the open status already visible in Gmail from TrackMailBox and Mailtrack by Mailsuite. For new messages, Mail View inserts a one-pixel tracking image with no promotional footer, and rewrites body links through its own redirect endpoint when link tracking is on.
 
-The hosted service records image requests, sends an email on the first detected open, and emails reminders if a message is still unopened 24, 48, and 72 hours after Gmail confirms the send. It also pushes open events to Chrome for desktop notifications while the browser is running.
+The hosted service records image requests (opens) and link clicks, sends an email on the first detected open, and emails reminders if a message is still unopened 24, 48, and 72 hours after it was actually sent. For a scheduled send, that clock starts at the scheduled time, not when the message was composed. It also pushes open events to Chrome for desktop notifications while the browser is running. Preferences (global tracking, link tracking, auto-track, and each reminder) are stored on the service, so Gmail and the panel stay in sync.
+
+## What is implemented
+
+- **Auto and manual compose modes.** Auto-track is on by default: when a recipient is present, tracking prepares itself, and the compose row shows only **Use Template**, the **Track Opens** and **Track Links** pills, and **Best Time**. The full status toolbar (icon, title, description, dark **Track Opens** action, link toggle) appears in manual mode, when auto-track is turned off in the panel, and inline if preparation fails. Links added or removed after preparation trigger a debounced re-preparation, so the links present at send time are exactly the tracked links.
+- **Gmail header toggle.** A Mail View button sits in Gmail's top bar. Its panel shows the tracked count and opening rate and a switch for global tracking, backed by the service settings. Buttons open the side panel Dashboard or Templates.
+- **Link tracking.** When enabled, body links are rewritten to `https://<worker>/r/<token>`. A click records the event and redirects (302) to the real URL. Clicks are recorded only once the message's actual send time has passed.
+- **Templates.** Save, edit, and delete templates in the side panel, then apply one from the compose **Use Template** menu. Templates are stored on the service.
+- **Sent and Scheduled badges.** Every visible Sent row gets a Mail View badge in its own cell: **Opened Nx**, **Clicked Nx**, **Unopened**, or **Untracked**. Scheduled rows show **Tracked** or **Untracked**, never an open state. This works on `#sent` and `#scheduled` as well as scoped searches (`#search/in:sent`, `#search/in:scheduled`, encoded or decoded). Clicking a matched Sent badge opens a timeline: created, sent, opens, and link clicks with per-link counts.
+- **Best Time calendar.** The Best Time button opens a week calendar (hourly slots, Sent and Scheduled counts, month and week navigation). Slots come from recorded opens on the service. With too little data, the calendar shows clearly labelled suggested weekday morning slots and says they are not based on recorded opens. Choosing a slot drives Gmail's native Schedule send picker; if that picker cannot be driven, the calendar fails closed with a visible message instead of pretending to schedule.
+- **Side panel.** Stats, live message cards, search by subject or recipient, filters (All, Opened, Clicked, Unopened, Pending), and a Details view per message with links and timeline. Settings toggles cover global tracking, link clicks, auto-track, and the 24/48/72-hour reminders. A current-tab section mirrors vendor status on the Gmail Sent page you are viewing.
+- **Scheduled-send timing.** A scheduled send stores its scheduled time as the send time. Pixel fetches and clicks before that time are not counted, and reminders fall due 24, 48, and 72 hours after the scheduled time (for whichever reminders are enabled).
 
 ## Set up the free service
 
@@ -16,9 +27,19 @@ No live service is configured in this checkout. Account sign-in, the Cloudflare 
 2. Enable **Developer mode**, choose **Load unpacked**, and select the [extension](extension) directory.
 3. Click the Mail View toolbar button. Chrome opens the side panel beside the page.
 4. In **Settings**, enter your public Worker URL and the API token used during Worker setup. **Save service** grants access to that service's origin.
-5. In Gmail, compose a message, add its recipient, select **Track opens**, and wait for **Ready** before sending with Gmail's normal Send button. The panel's **Your tracker** section shows the resulting record. The **Existing tracker status** section shows statuses already rendered by TrackMailBox or Mailtrack on the current Gmail Sent page.
+5. In Gmail, compose a message and add a recipient. With auto-track on (the default), tracking prepares itself and the **Track Opens** pill shows on. Turn auto-track off in the panel Settings if you want manual mode: the compose toolbar then shows **Ready to track**, and you click **Track Opens** yourself. Wait for tracking to finish preparing, then send with Gmail's normal Send or Schedule send controls. The panel's **Your tracker** section shows the resulting record, including link clicks. The existing-extension section shows statuses already rendered by TrackMailBox or Mailtrack on the current Gmail Sent page.
 
 Use one tracker for each outgoing email. Mailtrack's free plan may add its promotional signature when its tracking is on. Mail View does not remove that signature or change either installed extension's settings; turn off the other trackers for messages you choose to track with Mail View.
+
+## Upgrading an existing install
+
+Apply the steps in this order:
+
+1. Apply the remote D1 migrations first, including `0003_clicks_settings_templates.sql` and `0004_auto_track.sql`. `npm run migrate:remote` in the [Worker setup](worker/README.md) applies all pending migrations, including these two.
+2. Deploy the Worker with `npm run deploy` in `worker/`.
+3. Reload the unpacked extension on `chrome://extensions` (Developer mode, then **Reload** on the Mail View card).
+
+Your saved service connection is preserved across the upgrade. The extension keeps its `serviceConfig` storage, Worker URL, and API token exactly as they were, so there is no need to re-enter, resave, or regenerate anything. The new settings rows default to on: global tracking, link tracking, auto-track, and all three reminders.
 
 ## What the status means
 
@@ -28,4 +49,4 @@ The panel's existing-extension section reads status badges that those extensions
 
 The installed extension findings and reuse boundary are recorded in [the inspection notes](docs/reverse-engineering.md).
 
-The current Gmail compose integration handles normal Send and English “Message sent” confirmations. Gmail's Schedule send and other language settings still need a live compatibility check. The side panel loaded in an isolated headless Chrome profile, and the Worker API was exercised locally. A real Gmail send and recipient open have not yet been performed.
+Compose integration is covered by headless Gmail fixtures and a local Worker and D1 integration run. A live Gmail send and recipient open in a real account have not been performed in this cycle, so real-account picker behavior stays unverified until checked. Best Time fails closed with a visible message if Gmail's schedule picker cannot be driven automatically. Self-open suppression only matches requests whose Referer is Gmail's own domain; image proxies can strip that and still register an open.

@@ -1,17 +1,40 @@
 {
-  "$schema": "node_modules/wrangler/config-schema.json",
-  "name": "mail-tracker",
-  "main": "src/index.js",
-  "compatibility_date": "2026-12-15",
-  "workers_dev": true,
-  "triggers": { "crons": ["* * * * *"] },
-  "d1_databases": [
-    { "binding": "DB", "database_name": "mail-tracker", "migrations_dir": "migrations" }
-  ],
-  "durable_objects": {
-    "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }]
-  },
-  "migrations": [
-    { "tag": "v1", "new_sqlite_classes": ["LiveHub"] }
-  ]
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "mail-tracker",
+	"main": "src/index.js",
+	"compatibility_date": "2026-12-15",
+	"workers_dev": true,
+	"triggers": {
+		"crons": [
+			"* * * * *"
+		]
+	},
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "mail-tracker",
+			"database_id": "2d24fb6e-bb83-4a4f-b10e-3a4fc2e47085"
+		},
+		{
+			"binding": "mail_tracker",
+			"database_name": "mail-tracker",
+			"database_id": "2d24fb6e-bb83-4a4f-b10e-3a4fc2e47085"
+		}
+	],
+	"durable_objects": {
+		"bindings": [
+			{
+				"name": "LIVE",
+				"class_name": "LiveHub"
+			}
+		]
+	},
+	"migrations": [
+		{
+			"tag": "v1",
+			"new_sqlite_classes": [
+				"LiveHub"
+			]
+		}
+	]
 }
