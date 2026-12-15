@@ -39,6 +39,21 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Fail closed when tracking or scheduling cannot be prepared. A failed extension action must never silently send or schedule with a false success state.
 - [ ] Treat image fetches as opens, with clear proxy/privacy limitations. Do not call them proof of reading.
 
+## Mail View Material 3 design system
+
+- [ ] Canonical background: `#111111`.
+- [ ] Canonical accent/elevated surface: `#2C2C2C`; use it as a fill, not low-contrast foreground text on `#111111`.
+- [ ] Primary text/icons use an accessible near-white; secondary text uses an AA-compliant neutral. Normal interaction accents remain monochrome; semantic error colors are allowed.
+- [ ] Remove visible borders from every Mail View-owned surface. Separate content with tonal elevation, spacing and shadows.
+- [ ] Use one geometry language: circular icon buttons and pill/capsule controls. Avoid squircles, small rounded rectangles and mixed corner radii. Use borderless edge-to-edge sections for content that cannot be circular.
+- [ ] Calendar structure may remain a grid, but grid lines are absent and interactive slots/chips use circular or pill geometry.
+- [ ] Follow Material 3 interaction behavior: 48px targets where space permits, 40px compact Gmail targets, 4/8px spacing, hover/pressed/focus/disabled state layers, visible non-border focus halo and 200ms standard easing.
+- [ ] Use Material typography hierarchy with Roboto/system fallback.
+- [ ] Package Google Material Symbols Outlined `markunread_mailbox`, fill 0, weight 400, grade 0, optical size 24, locally under its Apache license. No remote font or stylesheet dependency.
+- [ ] Replace extension icons at 16/48/128, side-panel brand, Gmail header, empty states and relevant Mail View mail glyphs with the local `markunread_mailbox` symbol.
+- [ ] Apply the tokens consistently to the side panel, Gmail header panel, compose automatic/manual modes, templates, badges, timeline, toast/error UI and Best Time calendar. Do not recolor or reshape Gmail-owned UI.
+- [ ] Validate normal and narrow screenshots, text/icon contrast, keyboard focus, native Gmail hit targets and unchanged M0 geometry before approval.
+
 ## TrackMailBox 1.2.5 inventory
 
 ### Browser action popup and account lifecycle
