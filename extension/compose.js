@@ -117,23 +117,23 @@
       ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:12px 16px;margin:8px 0;background:var(--mv-surface);border:none;border-radius:28px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:4px 8px;margin:4px 0;background:var(--mv-surface);border:none;border-radius:999px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-bar[data-state='enabled']{background:var(--mv-surface)}",
       ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
       ".mail-view-state-left{display:flex;align-items:center;gap:12px;min-width:0}",
-      ".mail-view-state-icon{width:40px;height:40px;border-radius:50%;background:var(--mv-surface-2);color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-icon{width:32px;height:32px;border-radius:50%;background:var(--mv-surface-2);color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-icon{background:var(--mv-error);color:var(--mv-on-error)}",
       ".mail-view-state-icon .mv-spin svg{animation:mail-view-spin 1s linear infinite}",
       "@keyframes mail-view-spin{to{transform:rotate(360deg)}}",
-      ".mail-view-state-texts{display:flex;flex-direction:column;gap:2px;min-width:0}",
-      ".mail-view-state-title{font-size:13px;font-weight:600;color:var(--mv-on);line-height:1.3}",
+      ".mail-view-state-texts{display:flex;align-items:center;min-width:0;flex:1;position:relative}",
+      ".mail-view-state-title{font-size:13px;font-weight:600;color:var(--mv-on);line-height:1.3;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
       ".mail-view-state-bar[data-state='enabled'] .mail-view-state-title{color:var(--mv-on)}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-title{color:var(--mv-on-error-container)}",
-      ".mail-view-state-desc{font-size:11px;color:var(--mv-on-dim);line-height:1.3;overflow-wrap:anywhere}",
+      ".mail-view-state-desc{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-desc{color:var(--mv-on-error-container)}",
       ".mail-view-state-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}",
-      ".mail-view-state-action{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 16px;box-sizing:border-box;background:var(--mv-primary-container);color:var(--mv-on-primary-container);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),transform 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-action{display:inline-flex;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 14px;box-sizing:border-box;background:var(--mv-primary-container);color:var(--mv-on-primary-container);border:none;border-radius:999px;font-family:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),transform 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-action:hover:not(:disabled){background:var(--mv-surface-2)}",
       ".mail-view-state-action:active:not(:disabled){transform:scale(.98)}",
       ".mail-view-state-action:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
@@ -975,8 +975,16 @@
       spin.appendChild(svgIcon(iconName, mode === "preparing" ? 18 : 22));
       state.stateIcon.replaceChildren(spin);
     }
-    if (state.stateTitle.textContent !== title) state.stateTitle.textContent = title;
-    if (state.stateDesc.textContent !== desc) state.stateDesc.textContent = desc;
+    let line = title;
+    let detail = desc;
+    if (mode !== "preparing") {
+      line = desc || title;
+      detail = desc ? title : "";
+      if (mode === "error" && title === "Error") detail = "";
+    }
+    if (state.stateTitle.textContent !== line) state.stateTitle.textContent = line;
+    if (state.stateTitle.title !== line) state.stateTitle.title = line;
+    if (state.stateDesc.textContent !== detail) state.stateDesc.textContent = detail;
     const showBar = mode === "error" || Boolean(state.sendIntercepted);
     const barDisplay = showBar ? "" : "none";
     if (state.bar.style.display !== barDisplay) state.bar.style.display = barDisplay;
@@ -2347,6 +2355,7 @@
     // The enabled bar would hide the sending note after a re-render, so keep
     // the message visible through the status description.
     state.stateDesc.textContent = "Sending; waiting for Gmail confirmation...";
+    state.stateTitle.textContent = "Sending; waiting for Gmail confirmation...";
     addPendingSend(state, details);
   }
 
