@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark light">
+    <title>Mail View</title>
+    <link rel="stylesheet" href="sidepanel.css">
+    <script src="sidepanel.js" defer></script>
+  </head>
+  <body>
+    <div class="app-shell">
+      <header class="app-header">
+        <div class="brand">
+          <span class="brand-icon" aria-hidden="true">
+            <svg viewBox="0 0 32 32" fill="none">
+              <path d="m5.5 16 5 5 8-10" />
+              <path d="m13.5 16 5 5 8-10" />
+            </svg>
+          </span>
+          <div class="brand-copy">
+            <h1>Mail View</h1>
+            <p>Tracking status</p>
+          </div>
+        </div>
+        <button class="icon-button" id="refreshButton" type="button" aria-label="Refresh tracking status" title="Refresh">
+          <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+            <path d="M20 11a8 8 0 1 0-2.3 6.1" />
+            <path d="M20 4v7h-7" />
+          </svg>
+        </button>
+      </header>
+
+      <main class="main-content">
+        <section class="service-section" aria-labelledby="serviceTitle">
+          <div class="service-heading">
+            <div>
+              <span class="eyebrow">Your tracker</span>
+              <h2 id="serviceTitle">Your tracking service</h2>
+            </div>
+            <span class="service-state" id="serviceState" data-state="idle">Checking</span>
+          </div>
+          <p class="service-description" id="serviceDescription">Connect the Worker to show tracked mail, live opens, and reminders.</p>
+          <p class="service-delivery-warning" id="serviceDeliveryWarning" role="status" hidden></p>
+
+          <details class="service-settings" id="serviceSettings" open>
+            <summary>Settings</summary>
+            <form class="service-config" id="serviceConfigForm" novalidate>
+              <label for="serviceUrl">Service URL</label>
+              <input id="serviceUrl" name="serviceUrl" type="url" inputmode="url" placeholder="https://your-service.example" autocomplete="url" spellcheck="false">
+
+              <label for="serviceToken">API token</label>
+              <input id="serviceToken" name="serviceToken" type="password" placeholder="Paste token" autocomplete="off" spellcheck="false">
+              <p class="field-hint" id="serviceTokenHint">The saved token stays masked. Leave this blank to keep it for the same service URL.</p>
+
+              <div class="service-form-actions">
+                <button class="primary-button" id="saveServiceButton" type="submit">Save service</button>
+                <span class="service-message" id="serviceConfigMessage" role="status" aria-live="polite"></span>
+              </div>
+            </form>
+          </details>
+
+          <div class="service-list-heading">
+            <div>
+              <h3>Tracked messages</h3>
+              <p id="serviceListDescription">Records from your configured service</p>
+            </div>
+            <button class="icon-button small-icon-button" id="serviceRefreshButton" type="button" aria-label="Refresh service messages" title="Refresh service messages">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <path d="M20 11a8 8 0 1 0-2.3 6.1" />
+                <path d="M20 4v7h-7" />
+              </svg>
+            </button>
+          </div>
+
+          <ol class="service-message-list" id="serviceMessageList" aria-label="Messages tracked by your service" hidden></ol>
+          <div class="service-empty" id="serviceEmptyState" role="status" aria-live="polite">
+            <h3 id="serviceEmptyTitle">Checking service setup</h3>
+            <p id="serviceEmptyDescription">Loading saved configuration.</p>
+          </div>
+        </section>
+
+        <section class="overview" aria-labelledby="overviewTitle">
+          <div class="overview-topline">
+            <span class="eyebrow" id="scopeLabel">Current tab</span>
+            <span class="connection" id="connectionIndicator">
+              <span class="connection-dot" aria-hidden="true"></span>
+              <span id="connectionText">Checking</span>
+            </span>
+          </div>
+          <h2 id="overviewTitle">Your sent mail, at a glance</h2>
+          <p class="overview-description" id="overviewDescription">Checking the current tab for tracking status.</p>
+
+          <div class="summary" id="summary" hidden>
+            <div class="summary-item">
+              <span class="summary-number" id="openedCount">0</span>
+              <span class="summary-label">Opened</span>
+            </div>
+            <div class="summary-divider" aria-hidden="true"></div>
+            <div class="summary-item">
+              <span class="summary-number" id="waitingCount">0</span>
+              <span class="summary-label">Awaiting open</span>
+            </div>
+            <div class="summary-divider" aria-hidden="true"></div>
+            <div class="summary-item">
+              <span class="summary-number" id="visibleCount">0</span>
+              <span class="summary-label">Visible rows</span>
+            </div>
+          </div>
+        </section>
+
+        <section class="messages" aria-labelledby="messagesTitle">
+          <div class="section-heading">
+            <div>
+              <h2 id="messagesTitle">Messages</h2>
+              <p id="sectionDescription">Status from your current Gmail Sent page</p>
+            </div>
+            <span class="row-count" id="rowCount" hidden>0</span>
+          </div>
+
+          <div class="filters" id="filters" aria-label="Filter messages" hidden>
+            <button class="filter is-active" type="button" data-filter="all" aria-pressed="true">All</button>
+            <button class="filter" type="button" data-filter="opened" aria-pressed="false">Opened</button>
+            <button class="filter" type="button" data-filter="waiting" aria-pressed="false">Waiting</button>
+          </div>
+
+          <ol class="message-list" id="messageList" aria-label="Sent messages" hidden></ol>
+
+          <div class="empty-state" id="emptyState" role="status" aria-live="polite">
+            <div class="empty-icon" aria-hidden="true">
+              <svg viewBox="0 0 48 48" fill="none">
+                <rect x="5" y="10" width="38" height="28" rx="6" />
+                <path d="m7 14 17 13 17-13" />
+                <path d="m17 24 5 5 9-11" />
+              </svg>
+            </div>
+            <h3 id="emptyTitle">Checking Gmail</h3>
+            <p id="emptyDescription">Looking for messages and tracking status.</p>
+          </div>
+        </section>
+
+      </main>
+
+      <footer class="app-footer">
+        <span id="lastUpdated">Only messages visible in Sent appear here.</span>
+      </footer>
+    </div>
+  </body>
+</html>

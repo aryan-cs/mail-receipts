@@ -1,0 +1,17 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "mail-tracker",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-15",
+  "workers_dev": true,
+  "triggers": { "crons": ["* * * * *"] },
+  "d1_databases": [
+    { "binding": "DB", "database_name": "mail-tracker", "migrations_dir": "migrations" }
+  ],
+  "durable_objects": {
+    "bindings": [{ "name": "LIVE", "class_name": "LiveHub" }]
+  },
+  "migrations": [
+    { "tag": "v1", "new_sqlite_classes": ["LiveHub"] }
+  ]
+}

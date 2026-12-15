@@ -1,0 +1,500 @@
+const SERVICE_CONFIG_KEY = "serviceConfig";
+const PENDING_SENT_KEY = "pendingSentMarks";
+const LIVE_ALARM_NAME = "mail-view-service-live";
+const SENT_ALARM_NAME = "mail-view-pending-sent";
+const LIVE_HEARTBEAT_MS = 20_000;
+const LIVE_RETRY_BASE_MS = 1_500;
+const LIVE_RETRY_MAX_MS = 30_000;
+
+let liveSocket = null;
+let liveSocketConfigKey = "";
+let liveHeartbeat = null;
+let liveReconnectTimer = null;
+let liveRetryMs = LIVE_RETRY_BASE_MS;
+let liveConnected = false;
+let liveConnectGeneration = 0;
+let sentQueue = Promise.resolve();
+
+if (chrome.sidePanel?.setPanelBehavior) {
+  chrome.sidePanel
+    .setPanelBehavior({ openPanelOnActionClick: true })
+    .catch(() => {});
+}
+
+function extensionPage(sender) {
+  return sender.id === chrome.runtime.id &&
+    typeof sender.url === "string" &&
+    sender.url.startsWith(chrome.runtime.getURL(""));
+}
+
+function gmailPage(sender) {
+  if (sender.id !== chrome.runtime.id || typeof sender.url !== "string") return false;
+  try {
+    const url = new URL(sender.url);
+    return url.protocol === "https:" && url.hostname === "mail.google.com";
+  } catch {
+    return false;
+  }
+}
+
+function normalizeServiceUrl(value) {
+  let url;
+  try {
+    url = new URL(String(value || "").trim());
+  } catch {
+    throw new Error("Enter a valid service URL.");
+  }
+  if (url.protocol !== "https:" && !isLocalHttp(url)) {
+    throw new Error("Use HTTPS, or HTTP on localhost or 127.0.0.1.");
+  }
+  if (url.username || url.password || url.search || url.hash) {
+    throw new Error("The service URL cannot include credentials, a query, or a fragment.");
+  }
+  if (url.pathname !== "/") {
+    throw new Error("Enter the Worker URL without a path.");
+  }
+  return url.origin;
+}
+
+function isLocalHttp(url) {
+  return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+}
+
+function deliverySupported(serviceUrl) {
+  return !isLocalHttp(new URL(serviceUrl));
+}
+
+function servicePermissionPattern(serviceUrl) {
+  const url = new URL(serviceUrl);
+  return `${url.protocol}//${url.hostname}/*`;
+}
+
+async function readServiceConfig() {
+  const stored = await chrome.storage.local.get(SERVICE_CONFIG_KEY);
+  const config = stored[SERVICE_CONFIG_KEY];
+  if (!config || typeof config.serviceUrl !== "string" || typeof config.apiToken !== "string") {
+    return null;
+  }
+  return config;
+}
+
+async function hasServicePermission(serviceUrl) {
+  if (!serviceUrl) return false;
+  return chrome.permissions.contains({ origins: [servicePermissionPattern(serviceUrl)] });
+}
+
+async function safeConfigStatus() {
+  const config = await readServiceConfig();
+  if (!config) {
+    return {
+      serviceUrl: "",
+      hasApiToken: false,
+      permissionGranted: false,
+      connected: false,
+      deliverySupported: false
+    };
+  }
+  return {
+    serviceUrl: config.serviceUrl,
+    hasApiToken: Boolean(config.apiToken),
+    permissionGranted: await hasServicePermission(config.serviceUrl),
+    connected: liveConnected,
+    deliverySupported: deliverySupported(config.serviceUrl),
+    deliveryWarning: deliverySupported(config.serviceUrl) ? "" :
+      "Local services cannot receive tracking pixels from recipients. Sending tracked emails is disabled."
+  };
+}
+
+function configKey(config) {
+  return `${config.serviceUrl}\n${config.apiToken}`;
+}
+
+function clearLiveTimers() {
+  if (liveHeartbeat !== null) clearInterval(liveHeartbeat);
+  if (liveReconnectTimer !== null) clearTimeout(liveReconnectTimer);
+  liveHeartbeat = null;
+  liveReconnectTimer = null;
+}
+
+function reportConnection(connected) {
+  if (liveConnected === connected) return;
+  liveConnected = connected;
+  try {
+    const pending = chrome.runtime.sendMessage({
+      type: "SERVICE_CONNECTION_STATUS",
+      connected
+    });
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+  } catch (_) {
+    // The side panel may be closed.
+  }
+}
+
+function closeCurrentLiveSocket() {
+  clearLiveTimers();
+  liveSocketConfigKey = "";
+  const socket = liveSocket;
+  liveSocket = null;
+  reportConnection(false);
+  if (socket && (socket.readyState === WebSocket.OPEN || socket.readyState === WebSocket.CONNECTING)) {
+    try {
+      socket.close(1000, "Service configuration changed");
+    } catch (_) {}
+  }
+}
+
+function stopLiveSocket() {
+  liveConnectGeneration += 1;
+  closeCurrentLiveSocket();
+}
+
+function scheduleReconnect(expectedKey) {
+  if (liveReconnectTimer !== null || !expectedKey) return;
+  const delay = liveRetryMs;
+  liveRetryMs = Math.min(liveRetryMs * 2, LIVE_RETRY_MAX_MS);
+  liveReconnectTimer = setTimeout(() => {
+    liveReconnectTimer = null;
+    connectLiveSocket();
+  }, delay);
+}
+
+async function ensureLiveAlarm() {
+  await chrome.alarms.create(LIVE_ALARM_NAME, { periodInMinutes: 1 });
+}
+
+async function connectLiveSocket() {
+  const generation = ++liveConnectGeneration;
+  const config = await readServiceConfig();
+  if (generation !== liveConnectGeneration) return;
+  if (!config?.apiToken || !(await hasServicePermission(config.serviceUrl))) {
+    if (generation !== liveConnectGeneration) return;
+    closeCurrentLiveSocket();
+    await chrome.alarms.clear(LIVE_ALARM_NAME);
+    return;
+  }
+  if (generation !== liveConnectGeneration) return;
+
+  const key = configKey(config);
+  if (
+    liveSocketConfigKey === key &&
+    liveSocket &&
+    (liveSocket.readyState === WebSocket.OPEN || liveSocket.readyState === WebSocket.CONNECTING)
+  ) {
+    await ensureLiveAlarm();
+    return;
+  }
+
+  closeCurrentLiveSocket();
+  liveSocketConfigKey = key;
+  await ensureLiveAlarm();
+  if (generation !== liveConnectGeneration) return;
+
+  let socketUrl;
+  try {
+    socketUrl = new URL(`${config.serviceUrl}/api/live`);
+    socketUrl.protocol = new URL(config.serviceUrl).protocol === "https:" ? "wss:" : "ws:";
+  } catch {
+    reportConnection(false);
+    scheduleReconnect(key);
+    return;
+  }
+
+  let socket;
+  try {
+    socket = new WebSocket(socketUrl.toString());
+  } catch (_) {
+    reportConnection(false);
+    scheduleReconnect(key);
+    return;
+  }
+  liveSocket = socket;
+
+  socket.addEventListener("open", () => {
+    if (liveSocket !== socket) return;
+    try {
+      socket.send(JSON.stringify({ type: "auth", token: config.apiToken }));
+    } catch (_) {
+      socket.close();
+      return;
+    }
+    liveHeartbeat = setInterval(() => {
+      if (socket.readyState !== WebSocket.OPEN) return;
+      try {
+        socket.send(JSON.stringify({ type: "ping" }));
+      } catch (_) {
+        socket.close();
+      }
+    }, LIVE_HEARTBEAT_MS);
+  });
+
+  socket.addEventListener("message", event => {
+    if (liveSocket !== socket || typeof event.data !== "string") return;
+    let payload;
+    try {
+      payload = JSON.parse(event.data);
+    } catch (_) {
+      return;
+    }
+    if (payload?.type === "ready") {
+      liveRetryMs = LIVE_RETRY_BASE_MS;
+      reportConnection(true);
+      return;
+    }
+    if (!liveConnected || !payload || payload.type !== "open" || typeof payload.id !== "string") return;
+    publishOpenEvent(payload);
+  });
+
+  socket.addEventListener("close", () => {
+    if (liveSocket !== socket) return;
+    clearLiveTimers();
+    liveSocket = null;
+    reportConnection(false);
+    scheduleReconnect(key);
+  });
+
+  socket.addEventListener("error", () => {
+    if (liveSocket === socket) {
+      try {
+        socket.close();
+      } catch (_) {}
+    }
+  });
+}
+
+function publishOpenEvent(payload) {
+  const event = {
+    id: payload.id,
+    subject: typeof payload.subject === "string" ? payload.subject.slice(0, 120) : "",
+    firstOpenAt: payload.firstOpenAt ?? null,
+    lastOpenAt: payload.lastOpenAt ?? null,
+    openCount: Number.isFinite(Number(payload.openCount)) ? Number(payload.openCount) : 1,
+    first: Boolean(payload.first)
+  };
+
+  try {
+    const pending = chrome.runtime.sendMessage({
+      type: "SERVICE_OPEN_EVENT",
+      event
+    });
+    if (pending && typeof pending.catch === "function") pending.catch(() => {});
+  } catch (_) {
+    // The side panel may be closed; the next list refresh remains authoritative.
+  }
+
+  const notificationId = `mail-view-open-${event.id}`;
+  const message = event.subject
+    ? `${event.subject}${event.openCount > 1 ? ` · ${event.openCount} opens` : ""}`
+    : event.openCount > 1 ? `Open count: ${event.openCount}` : "A tracked email was opened.";
+  chrome.notifications.create(notificationId, {
+    type: "basic",
+    iconUrl: "icons/icon128.png",
+    title: "Email opened",
+    message
+  }, () => void chrome.runtime.lastError);
+}
+
+async function serviceRequest(path, options = {}, savedConfig = null) {
+  const config = savedConfig || await readServiceConfig();
+  if (!config?.serviceUrl || !config.apiToken) throw new Error("Configure your tracking service first.");
+  if (!(await hasServicePermission(config.serviceUrl))) throw new Error("Grant this service host permission in the side panel.");
+
+  const url = `${config.serviceUrl}${path}`;
+  const headers = new Headers(options.headers || {});
+  headers.set("Authorization", `Bearer ${config.apiToken}`);
+  if (options.body !== undefined) headers.set("Content-Type", "application/json");
+
+  let response;
+  try {
+    response = await fetch(url, {
+      ...options,
+      headers,
+      credentials: "omit",
+      cache: "no-store",
+      redirect: "error"
+    });
+  } catch (_) {
+    throw new Error("Could not reach the configured tracking service.");
+  }
+
+  let payload = null;
+  const responseText = await response.text();
+  if (responseText) {
+    try {
+      payload = JSON.parse(responseText);
+    } catch (_) {
+      if (response.ok) throw new Error("The tracking service returned an invalid response.");
+    }
+  }
+  if (!response.ok) {
+    const detail = typeof payload?.error === "string" ? payload.error : `Service request failed (${response.status}).`;
+    throw new Error(detail.slice(0, 240));
+  }
+  return payload || {};
+}
+
+function serializeSentQueue(task) {
+  const next = sentQueue.then(task, task);
+  sentQueue = next.catch(() => {});
+  return next;
+}
+
+async function pendingSentMarks() {
+  const stored = await chrome.storage.local.get(PENDING_SENT_KEY);
+  const value = stored[PENDING_SENT_KEY];
+  return value && typeof value === "object" && !Array.isArray(value) ? value : {};
+}
+
+async function setSentAlarm(hasPending) {
+  if (hasPending) await chrome.alarms.create(SENT_ALARM_NAME, { periodInMinutes: 1 });
+  else await chrome.alarms.clear(SENT_ALARM_NAME);
+}
+
+function publishSentConfirmation(id, sentAt) {
+  try {
+    const result = chrome.runtime.sendMessage({ type: "SERVICE_SENT_CONFIRMED", id, sentAt });
+    if (result && typeof result.catch === "function") result.catch(() => {});
+  } catch (_) {
+    // The panel may be closed; the next list refresh remains authoritative.
+  }
+}
+
+async function flushSentMarks() {
+  return serializeSentQueue(async () => {
+    const marks = await pendingSentMarks();
+    const results = {};
+    for (const [key, mark] of Object.entries(marks)) {
+      try {
+        const payload = await serviceRequest(`/api/messages/${encodeURIComponent(mark.id)}/sent`, {
+          method: "POST",
+          body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients })
+        }, mark.config);
+        results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null };
+        delete marks[key];
+        await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
+        publishSentConfirmation(mark.id, results[key].sentAt);
+      } catch (_) {
+        // Keep the marker for the next alarm or startup retry.
+      }
+    }
+    await setSentAlarm(Object.keys(marks).length > 0);
+    return results;
+  });
+}
+
+async function queueSentMark(message) {
+  const config = await readServiceConfig();
+  if (!config?.serviceUrl || !config.apiToken) throw new Error("Configure your tracking service first.");
+  const subject = typeof message.subject === "string" ? message.subject.slice(0, 500) : "";
+  const recipients = Array.isArray(message.recipients)
+    ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
+    : [];
+  const key = `${config.serviceUrl}\n${message.id}`;
+  await serializeSentQueue(async () => {
+    const marks = await pendingSentMarks();
+    marks[key] = { id: message.id, subject, recipients, config };
+    await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
+    await setSentAlarm(true);
+  });
+  const results = await flushSentMarks();
+  return results[key] || { id: message.id, sentAt: null, queued: true };
+}
+
+async function configureService(message) {
+  const serviceUrl = normalizeServiceUrl(message.serviceUrl);
+  const existing = await readServiceConfig();
+  const enteredToken = typeof message.apiToken === "string" ? message.apiToken.trim() : "";
+  const sameUrl = existing?.serviceUrl === serviceUrl;
+  const apiToken = enteredToken || (sameUrl ? existing.apiToken : "");
+  if (!apiToken) throw new Error("Enter an API token when configuring a new service URL.");
+
+  if (!(await hasServicePermission(serviceUrl))) {
+    throw new Error("Grant the service host permission from the side panel before saving.");
+  }
+
+  await serviceRequest("/api/messages", { method: "GET" }, { serviceUrl, apiToken });
+  await chrome.storage.local.set({
+    [SERVICE_CONFIG_KEY]: { serviceUrl, apiToken }
+  });
+  stopLiveSocket();
+  liveRetryMs = LIVE_RETRY_BASE_MS;
+  await connectLiveSocket();
+  return await safeConfigStatus();
+}
+
+async function handleServiceMessage(message) {
+  switch (message.type) {
+    case "SERVICE_GET_CONFIG":
+      return await safeConfigStatus();
+    case "SERVICE_CONFIGURE":
+      return await configureService(message);
+    case "SERVICE_LIST": {
+      const payload = await serviceRequest("/api/messages", { method: "GET" });
+      return { rows: Array.isArray(payload.rows) ? payload.rows : [] };
+    }
+    case "SERVICE_CREATE": {
+      const config = await readServiceConfig();
+      if (config?.serviceUrl && !deliverySupported(config.serviceUrl)) {
+        throw new Error("Local services cannot receive recipient tracking pixels. Use an HTTPS service to send tracked email.");
+      }
+      const subject = typeof message.subject === "string" ? message.subject.slice(0, 500) : "";
+      const recipients = Array.isArray(message.recipients)
+        ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
+        : [];
+      if (!recipients.length) throw new Error("Add at least one recipient before tracking this message.");
+      const payload = await serviceRequest("/api/messages", {
+        method: "POST",
+        body: JSON.stringify({ subject, recipients })
+      });
+      if (typeof payload.id !== "string" || typeof payload.pixelUrl !== "string") {
+        throw new Error("The service did not return a tracking pixel.");
+      }
+      return { id: payload.id, pixelUrl: payload.pixelUrl };
+    }
+    case "SERVICE_SENT": {
+      if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
+      return await queueSentMark(message);
+    }
+    default:
+      throw new Error("Unknown service request.");
+  }
+}
+
+chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  const type = message?.type;
+  const isServiceType = typeof type === "string" && type.startsWith("SERVICE_");
+  if (!isServiceType) return false;
+
+  const sidePanelOnly = new Set(["SERVICE_GET_CONFIG", "SERVICE_CONFIGURE", "SERVICE_LIST"]);
+  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT"]);
+  if (sidePanelOnly.has(type) && !extensionPage(sender)) {
+    sendResponse({ ok: false, error: "This request is only available from the extension panel." });
+    return false;
+  }
+  if (gmailOnly.has(type) && !gmailPage(sender)) {
+    sendResponse({ ok: false, error: "This request is only available from Gmail." });
+    return false;
+  }
+
+  handleServiceMessage(message)
+    .then(data => sendResponse({ ok: true, data }))
+    .catch(error => sendResponse({ ok: false, error: String(error?.message || "Service request failed.").slice(0, 240) }));
+  return true;
+});
+
+chrome.permissions.onRemoved.addListener(permissions => {
+  if (permissions.origins?.length) {
+    readServiceConfig().then(async config => {
+      if (config && !(await hasServicePermission(config.serviceUrl))) stopLiveSocket();
+    });
+  }
+});
+
+chrome.alarms.onAlarm.addListener(alarm => {
+  if (alarm.name === LIVE_ALARM_NAME) connectLiveSocket();
+  if (alarm.name === SENT_ALARM_NAME) flushSentMarks();
+});
+
+chrome.runtime.onStartup.addListener(() => { connectLiveSocket(); flushSentMarks(); });
+chrome.runtime.onInstalled.addListener(() => { connectLiveSocket(); flushSentMarks(); });
+connectLiveSocket();
+flushSentMarks();
