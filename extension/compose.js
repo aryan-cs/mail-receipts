@@ -101,17 +101,18 @@
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{border-radius:12px;background:#d3e3fd;color:#041e49}",
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover,.mail-view-controls-row-native .mail-view-best-pill:hover{background:#f1f3f4;color:#202124}",
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']:hover{background:#c2d7fa;color:#041e49}",
-      ".mail-view-controls-row-native .mail-view-pill .mv-dot,.mail-view-controls-row-native .mail-view-pill>span:last-child,.mail-view-controls-row-native .mail-view-best-label{display:none}",
+      ".mail-view-controls-row-native .mail-view-pill .mv-dot,.mail-view-controls-row-native .mail-view-pill .mv-state-on,.mail-view-controls-row-native .mail-view-pill .mv-state-off,.mail-view-controls-row-native .mail-view-pill>span:last-child,.mail-view-controls-row-native .mail-view-best-label{display:none}",
       ".mail-view-controls-row-native .mail-view-icon svg{width:20px;height:20px}",
       ".mail-view-controls-row-native .mail-view-pill:focus-within,.mail-view-controls-row-native .mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px #fff,0 0 0 4px #0b57d0}",
       ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
-      ".mail-view-pill .mv-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--mv-on-mute);transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-pill .mv-state-on,.mail-view-pill .mv-state-off{display:inline-flex;align-items:center;flex-shrink:0}",
+      ".mail-view-pill[data-enabled='true'] .mv-state-off{display:none}",
+      ".mail-view-pill[data-enabled='false'] .mv-state-on{display:none}",
       ".mail-view-pill[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
       ".mail-view-pill[data-enabled='true']:hover{background:var(--mv-surface-2)}",
       ".mail-view-pill[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
-      ".mail-view-pill[data-enabled='true'] .mv-dot{background:var(--mv-on-primary-container)}",
       ".mail-view-pill[data-disabled='true'] input{cursor:default}",
       ".mail-view-pill[data-disabled='true']{opacity:.55;cursor:default}",
       ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
@@ -867,23 +868,23 @@
     if (state.opensPill.dataset.enabled !== String(opensEnabled)) state.opensPill.dataset.enabled = String(opensEnabled);
     if (state.opensPill.dataset.disabled !== String(controlsDisabled)) state.opensPill.dataset.disabled = String(controlsDisabled);
     const opensTitle = off
-      ? "Tracking is off. Turn it on to enable tracking."
-      : opensEnabled ? "Tracking email opens. Click to disable for this message." : "Email open tracking off. Click to enable.";
+      ? "Read receipts are off. Turn tracking on to enable them."
+      : opensEnabled ? "Read receipts on. Click to turn off for this message." : "Read receipts off. Click to turn on for this message.";
     if (state.opensPill.title !== opensTitle) state.opensPill.title = opensTitle;
     if (state.linksCheckbox.checked !== linksShown) state.linksCheckbox.checked = linksShown;
     if (state.linksPill.dataset.enabled !== String(linksShown)) state.linksPill.dataset.enabled = String(linksShown);
     if (state.linksPill.dataset.disabled !== String(controlsDisabled)) state.linksPill.dataset.disabled = String(controlsDisabled);
     const linksTitle = linksShown
-      ? "Link tracking on. Click to disable."
-      : "Link tracking off. Click to enable.";
+      ? "Link tracking on. Click to turn off."
+      : "Link tracking off. Click to turn on.";
     if (state.linksPill.title !== linksTitle) state.linksPill.title = linksTitle;
     updatePopupTheme(state);
 
     let mode = "manual";
     let title = "Ready to track";
-    let desc = state.statusMessage || "Click Track Opens to enable email tracking for this message.";
+    let desc = state.statusMessage || "Click Read Receipts to enable email tracking for this message.";
     let iconName = "mailbox";
-    let actionText = "Track Opens";
+    let actionText = "Read Receipts";
     let actionVisible = true;
     let actionDisabled = false;
     if (state.preparing) {
@@ -924,14 +925,14 @@
       title = "Tracking is off";
       desc = "Tracking is paused for new messages. Turn it on to track this one.";
       iconName = "mailbox";
-      actionText = "Track Opens";
+      actionText = "Read Receipts";
       actionVisible = true;
     } else if (!opensEnabled) {
       mode = "manual";
       title = "Ready to track";
       desc = state.statusMessage || "Click to enable email tracking";
       iconName = "mailbox";
-      actionText = "Track Opens";
+      actionText = "Read Receipts";
       actionVisible = true;
     } else {
       mode = "manual";
@@ -1696,12 +1697,12 @@
     backdrop.style.background = "rgba(0,0,0,0.4)";
     const popup = el("div", "mail-view-calendar mail-view-best-pop");
     popup.setAttribute("role", "dialog");
-    popup.setAttribute("aria-label", "Best Time to Send");
+    popup.setAttribute("aria-label", "Schedule Send");
     popup.dataset.mailViewBestTime = "1";
     popup.dataset.mailViewCalendar = "1";
 
     const head = el("div", "mail-view-cal-head");
-    const title = el("span", "mail-view-cal-title", "Best Time to Send");
+    const title = el("span", "mail-view-cal-title", "Schedule Send");
     const todayBtn = el("button", "mail-view-cal-navbtn", "Today"); todayBtn.type = "button";
     const prevWeek = el("button", "mail-view-cal-navbtn", "\u2039"); prevWeek.type = "button"; prevWeek.setAttribute("aria-label", "Previous week");
     const monthLabel = el("span", "mail-view-cal-month", "");
@@ -1716,7 +1717,7 @@
     sentChip.hidden = true; schedChip.hidden = true;
     const helpBtn = el("button", "mail-view-cal-help", "?"); helpBtn.type = "button"; helpBtn.setAttribute("aria-label", "Calendar help");
     const closeBtn = el("button", "mail-view-best-close");
-    closeBtn.type = "button"; closeBtn.setAttribute("aria-label", "Close Best Time");
+    closeBtn.type = "button"; closeBtn.setAttribute("aria-label", "Close Schedule Send");
     closeBtn.appendChild(svgIcon("x", 16));
     closeBtn.addEventListener("click", () => closeBestTimePopup(state));
     head.append(title, todayBtn, prevWeek, monthLabel, nextWeek, prevMonth, nextMonth, spacer, trend, sentChip, schedChip, helpBtn, closeBtn);
@@ -1863,7 +1864,7 @@
         // Fall back to legacy best-time suggestions as a sparse calendar
         const legacy = await messageRuntime(BEST_TIME_MESSAGE, { utcOffsetMinutes: -new Date().getTimezoneOffset() });
         if (state.bestPopup !== popup) return;
-        if (!legacy?.ok || !legacy.data?.suggestions?.length) throw new Error(response?.error || "Best Time calendar is unavailable right now.");
+        if (!legacy?.ok || !legacy.data?.suggestions?.length) throw new Error(response?.error || "The schedule calendar is unavailable right now.");
         const sug = legacy.data.suggestions;
         const days = [];
         for (let i = 0; i < 7; i += 1) {
@@ -1897,8 +1898,8 @@
 
     void loadWeek(calDateStr(weekStart)).catch(error => {
       if (state.bestPopup !== popup) return;
-      sub.textContent = "Best Time calendar is unavailable right now. Check your service connection in the Mail Receipts panel.";
-      statusEl.textContent = error?.message || "Could not load Best Time calendar.";
+      sub.textContent = "The schedule calendar is unavailable right now. Check your service connection in the Mail Receipts panel.";
+      statusEl.textContent = error?.message || "Could not load the schedule calendar.";
       statusEl.classList.add("mail-view-best-status-error");
     });
   }
@@ -1908,7 +1909,7 @@
     label.dataset.enabled = "false";
     const input = document.createElement("input");
     input.type = "checkbox";
-    input.setAttribute("aria-label", kind === "opens" ? "Track opens for this message" : "Track link clicks for this message");
+    input.setAttribute("aria-label", kind === "opens" ? "Read receipts for this message" : "Link tracking for this message");
     input.setAttribute("role", "switch");
     label.appendChild(input);
     if (kind === "opens") {
@@ -1922,7 +1923,13 @@
       const iconSpan = svgIcon("webtraffic", 20);
       label.appendChild(iconSpan);
     }
-    label.appendChild(el("span", "", kind === "opens" ? "Track Opens" : "Track Links"));
+    const stateOn = svgIcon("check", 16);
+    stateOn.classList.add("mv-state-on");
+    label.appendChild(stateOn);
+    const stateOff = svgIcon("x", 16);
+    stateOff.classList.add("mv-state-off");
+    label.appendChild(stateOff);
+    label.appendChild(el("span", "", kind === "opens" ? "Read Receipts" : "Link Tracking"));
     if (kind === "opens") {
       state.checkbox = input;
       state.opensPill = label;
@@ -2021,9 +2028,9 @@
 
     const bestButton = el("button", "mail-view-best-pill");
     bestButton.type = "button";
-    bestButton.setAttribute("aria-label", "Best Time");
-    bestButton.title = "Best Time";
-    bestButton.append(svgIcon("calendar", 20), el("span", "mail-view-best-label", "Best Time"));
+    bestButton.setAttribute("aria-label", "Schedule Send");
+    bestButton.title = "Schedule Send";
+    bestButton.append(svgIcon("calendar", 20), el("span", "mail-view-best-label", "Schedule Send"));
     bestButton.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
@@ -2480,7 +2487,7 @@
     let scheduledAt = expected || parsed;
     if (expected && parsed) {
       if (Math.abs(Date.parse(parsed) - Date.parse(expected)) > 60000) {
-        showScheduleNotice(element, state, "The date and time in Gmail's picker do not match the selected Best Time slot. Nothing was scheduled.");
+        showScheduleNotice(element, state, "The date and time in Gmail's picker do not match the selected time slot. Nothing was scheduled.");
         return false;
       }
       scheduledAt = expected;
