@@ -250,7 +250,8 @@
 
   function findEditor(root) {
     return root.querySelector('.Am.Al.editable.LW-avf[contenteditable="true"]') ||
-      root.querySelector('[role="textbox"][contenteditable="true"]');
+      root.querySelector('[role="textbox"][contenteditable="true"][aria-label="Message Body" i]') ||
+      root.querySelector('[role="textbox"][contenteditable="true"]:not([aria-label="Describe your message" i])');
   }
 
   function composeRootFor(element) {
@@ -687,7 +688,13 @@
     const baseKey = "mailViewBase" + key;
     const mineKey = "mailViewMine" + key;
     const cur = element.style[prop];
-    if (!cur) {
+    if (!delta || !cur.endsWith("px")) {
+      if (cur && cur === element.dataset[mineKey] && element.dataset[baseKey] !== undefined) {
+        element.style[prop] = element.dataset[baseKey] + "px";
+      }
+      const props = state.fitter.tracked.get(element);
+      props?.delete(prop);
+      if (props && !props.size) state.fitter.tracked.delete(element);
       delete element.dataset[baseKey];
       delete element.dataset[mineKey];
       return false;
@@ -745,6 +752,7 @@
         scrollHost.classList.toggle("mail-view-native-scroll", scrollHost.scrollWidth > scrollHost.clientWidth + 1);
       }
       const extra = topLevelRowsHeight(state);
+      if (!extra && !fitter.tracked.size) return;
       const footers = collectFooterNodes(state);
       let pinned = false;
       for (const footer of footers) pinned = fitterAdjust(state, footer, "height", extra, 0) || pinned;
@@ -784,7 +792,7 @@
         const baseKey = "mailViewBase" + key;
         const mineKey = "mailViewMine" + key;
         const base = element.dataset ? element.dataset[baseKey] : undefined;
-        if (element.style) element.style[prop] = base !== undefined && Number.isFinite(parseFloat(base)) ? parseFloat(base) + "px" : "";
+        if (element.style && element.style[prop] === element.dataset[mineKey]) element.style[prop] = base !== undefined && Number.isFinite(parseFloat(base)) ? parseFloat(base) + "px" : "";
         if (element.dataset) { delete element.dataset[baseKey]; delete element.dataset[mineKey]; }
       }
     }
@@ -1261,7 +1269,8 @@
       return;
     }
     state.linkOverride = enabled;
-    void persistLinkPref(state, enabled);
+    // A per-message opt-out must not turn link tracking off for later drafts.
+    if (enabled && !sharedSettings.linkTrackingEnabled) void persistLinkPref(state, true);
     if (enabled && !state.checkbox.checked) {
       const conflict = activeTrackerReason(state);
       if (conflict) {
@@ -2173,10 +2182,13 @@
     tagPendingScheduleUI();
     const editors = document.querySelectorAll('.Am.Al.editable.LW-avf[contenteditable="true"], [role="textbox"][contenteditable="true"]');
     const seenRoots = new Set();
-    for (const editor of editors) {
-      const root = composeRootFor(editor);
-      if (!root) continue;
+    for (const candidate of editors) {
+      const root = composeRootFor(candidate);
+      if (!root || seenRoots.has(root)) continue;
       seenRoots.add(root);
+      // Gmail also exposes Gemini's prompt as an editable textbox in this draft.
+      const editor = findEditor(root);
+      if (!editor) continue;
       const existing = statesByRoot.get(root);
       if (existing && existing.editor !== editor) {
         disposeComposeState(existing);
