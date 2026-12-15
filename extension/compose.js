@@ -96,7 +96,7 @@
       ".mail-view-compose-ui .mail-view-icon,.mail-view-controls-row .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
       ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
       ".mail-view-controls-row-native{display:inline-flex;width:auto;max-width:none;height:36px;align-items:center;justify-content:flex-start;flex:0 0 auto;flex-wrap:nowrap;gap:0;margin:0;padding:0;vertical-align:middle;z-index:auto}",
-      ".mail-view-controls-row-fitted{display:flex;width:100%;justify-content:flex-end;padding-inline:4px}",
+      ".mail-view-native-scroll{min-inline-size:0;max-inline-size:100%;overflow-x:auto;overscroll-behavior-inline:contain}",
       ".mail-view-native-cell{width:1%;white-space:nowrap;vertical-align:middle;padding:0}",
       ".mail-view-controls-row-native .mail-view-pill,.mail-view-controls-row-native .mail-view-best-pill{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;gap:0;justify-content:center;flex:0 0 32px;border-radius:50%;background:transparent;color:var(--mv-native-ink,#444746)}",
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{background:#d3e3fd;color:#041e49}",
@@ -526,20 +526,21 @@
     const anchor = buttons.find(button => /discard draft|delete draft/.test(nativeButtonLabel(button))) ||
       buttons.findLast(button => /more options|signature|confidential mode|insert photo|insert image|insert link|emoji|attach files|formatting options|show formatting|help me write/.test(nativeButtonLabel(button)));
     if (!anchor) return null;
+    const discard = /discard draft|delete draft/.test(nativeButtonLabel(anchor));
+    const scrollHost = group.matches("div") ? group : null;
     let nestedMount = null;
     for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
-      const after = directChildWithin(anchor, parent);
-      if (after && !after.contains(state.sendButton)) {
+      const reference = directChildWithin(anchor, parent);
+      if (reference && !reference.contains(state.sendButton)) {
         const sharesSend = parent.contains(state.sendButton);
-        if (sharesSend && parent.tagName === "TR" && after.matches("td, th")) {
-          return { kind: "table", parent, after, anchor };
-        }
-        const style = getComputedStyle(parent);
-        if (["flex", "inline-flex"].includes(style.display) && style.flexDirection === "row") {
-          if (sharesSend) return { kind: "flex", parent, after, anchor };
-          if (!nestedMount && buttons.some(button => parent.contains(button) && !after.contains(button))) {
-            nestedMount = { kind: "flex", parent, after, anchor };
-          }
+        const kind = parent.tagName === "TR" && reference.matches("td, th") ? "table" :
+          ["flex", "inline-flex"].includes(getComputedStyle(parent).display) &&
+          getComputedStyle(parent).flexDirection === "row" ? "flex" : null;
+        if (kind) {
+          const mount = { kind, parent, reference, anchor, discard, scrollHost };
+          if (sharesSend) return nestedMount || mount;
+          const siblingAction = buttons.some(button => parent.contains(button) && !reference.contains(button));
+          if (!nestedMount && siblingAction) nestedMount = mount;
         }
       }
       if (parent === group) break;
@@ -549,83 +550,39 @@
 
   function nativeControlsMountValid(state) {
     const mount = state.nativeControlsMount;
-    if (!mount || !mount.parent.isConnected || !mount.after.isConnected ||
-        mount.after.parentElement !== mount.parent || !mount.after.contains(mount.anchor)) return false;
-    if (state.controlsRow.parentElement === state.wrapper) return true;
-    if (mount.kind === "table") {
-      return Boolean(state.nativeControlsCell?.isConnected &&
-        state.nativeControlsCell.parentElement === mount.parent &&
-        state.controlsRow.parentElement === state.nativeControlsCell);
-    }
-    return state.controlsRow.parentElement === mount.parent;
+    if (!mount || !mount.parent.isConnected || mount.reference.parentElement !== mount.parent ||
+        !mount.reference.contains(mount.anchor)) return false;
+    const host = state.nativeControlsCell || state.controlsRow;
+    return host.parentElement === mount.parent &&
+      (!state.nativeControlsCell || state.controlsRow.parentElement === host);
   }
 
   function ensureNativeControlsMounted(state) {
     if (nativeControlsMountValid(state)) return true;
     const mount = resolveNativeControlsMount(state);
     if (!mount) return false;
+    const previous = state.nativeControlsMount;
+    if (previous?.scrollHost !== mount.scrollHost) previous?.scrollHost?.classList.remove("mail-view-native-scroll");
     state.nativeControlsMount = mount;
-    moveControlsInline(state);
-    fitControlsRow(state);
-    return true;
-  }
-
-  function moveControlsInline(state) {
-    const mount = state.nativeControlsMount;
-    state.fallbackSpaceKey = null;
-    state.controlsRow.classList.add("mail-view-controls-row-native");
-    state.controlsRow.classList.remove("mail-view-controls-row-fitted");
+    const existingHost = state.nativeControlsCell || state.controlsRow;
+    const adjacent = mount.discard ? existingHost.nextElementSibling : existingHost.previousElementSibling;
+    if (existingHost.parentElement === mount.parent && adjacent === mount.reference) return true;
     if (state.nativeControlsCell) state.nativeControlsCell.remove();
     state.nativeControlsCell = null;
+    state.controlsRow.classList.add("mail-view-controls-row-native");
+    let host = state.controlsRow;
     if (mount.kind === "table") {
-      const cell = document.createElement("td");
-      cell.className = "mail-view-native-cell";
-      cell.appendChild(state.controlsRow);
-      mount.after.after(cell);
-      state.nativeControlsCell = cell;
-    } else {
-      mount.after.after(state.controlsRow);
+      host = document.createElement("td");
+      host.className = "mail-view-native-cell";
+      host.appendChild(state.controlsRow);
+      state.nativeControlsCell = host;
     }
+    // Gmail keeps the discard button at the right edge of the compose window.
+    // Use the space before it so our controls stay in the native action row.
+    if (mount.discard) mount.reference.before(host);
+    else mount.reference.after(host);
     state.stats.rowMoves += 1;
-  }
-
-  function toolbarSpace(state) {
-    const { root, nativeControlsMount: { anchor } } = state;
-    const bounds = root.getBoundingClientRect();
-    const end = anchor.getBoundingClientRect();
-    let right = Math.min(bounds.right, document.documentElement.clientWidth);
-    for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
-      if (!["hidden", "clip", "auto", "scroll"].includes(getComputedStyle(parent).overflowX)) continue;
-      const box = parent.getBoundingClientRect();
-      // clientWidth excludes scrollbars and borders. Scale it with the element.
-      const scale = parent.offsetWidth ? box.width / parent.offsetWidth : 1;
-      right = Math.min(right, box.left + (parent.clientLeft + parent.clientWidth) * scale);
-    }
-    return { bounds, end, right };
-  }
-
-  function fitControlsRow(state) {
-    const mount = state.nativeControlsMount;
-    if (!mount || !mount.anchor.isConnected || !state.controlsRow.isConnected) return;
-    const focused = state.controlsRow.contains(document.activeElement) ? document.activeElement : null;
-    const spaceKey = ({ bounds, end, right }) => [bounds.width, right - bounds.left, end.right - bounds.left, end.width].map(Math.round).join(",");
-    let space = toolbarSpace(state);
-    if (state.controlsRow.parentElement === state.wrapper) {
-      if (state.fallbackSpaceKey === spaceKey(space)) return;
-      moveControlsInline(state);
-      space = toolbarSpace(state);
-    }
-    const row = state.controlsRow.getBoundingClientRect();
-    const alignment = Math.abs((row.top + row.bottom - space.end.top - space.end.bottom) / 2);
-    if (row.width && (row.right > space.right + 0.5 || row.left < space.end.right - 0.5 || alignment > 3)) {
-      // Keep the same controls and their draft state when Gmail's row is full.
-      state.controlsRow.classList.add("mail-view-controls-row-fitted");
-      state.wrapper.prepend(state.controlsRow);
-      if (state.nativeControlsCell) state.nativeControlsCell.remove();
-      state.nativeControlsCell = null;
-      state.fallbackSpaceKey = spaceKey(toolbarSpace(state));
-    }
-    if (focused && document.activeElement !== focused) focused.focus({ preventScroll: true });
+    return true;
   }
 
   function pinnedMountValid(state) {
@@ -783,7 +740,10 @@
     if (!state.wrapper.isConnected || !state.sendButton || !state.sendButton.isConnected) return;
     fitter.fitting = true;
     try {
-      fitControlsRow(state);
+      const scrollHost = state.nativeControlsMount?.scrollHost;
+      if (scrollHost) {
+        scrollHost.classList.toggle("mail-view-native-scroll", scrollHost.scrollWidth > scrollHost.clientWidth + 1);
+      }
       const extra = topLevelRowsHeight(state);
       const footers = collectFooterNodes(state);
       let pinned = false;
@@ -852,7 +812,7 @@
     if (typeof ResizeObserver !== "undefined") {
       fitter.resizeObserver = new ResizeObserver(() => scheduleFit(state));
       const mount = state.nativeControlsMount;
-      const observed = new Set([state.controlsRow, state.bar, state.wrapper, state.root, mount?.parent, mount?.anchor]);
+      const observed = new Set([state.controlsRow, state.bar, state.wrapper, state.root, mount?.parent, mount?.anchor, mount?.scrollHost]);
       for (const target of observed) {
         if (target) { try { fitter.resizeObserver.observe(target); } catch (_) {} }
       }
@@ -2017,7 +1977,6 @@
       mountedTableHost: null,
       nativeControlsMount: null,
       nativeControlsCell: null,
-      fallbackSpaceKey: null,
       popupLight: null,
       stats: { mounts: 0, rowMoves: 0, scans: 0 },
       awaitingScheduleAt: null,
@@ -2191,6 +2150,7 @@
     }
     state.scopedInputBindings = [];
     try { restoreLinkRewrites(state); } catch (_) {}
+    state.nativeControlsMount?.scrollHost?.classList.remove("mail-view-native-scroll");
     if (state.controlsRow) state.controlsRow.remove();
     if (state.nativeControlsCell) { state.nativeControlsCell.remove(); state.nativeControlsCell = null; }
     if (state.tableHost) { state.tableHost.remove(); state.tableHost = null; }
