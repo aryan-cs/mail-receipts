@@ -381,6 +381,10 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
 .mail-view-own-inline-cell{display:inline-flex;align-items:center;justify-content:center;margin-right:4px;vertical-align:middle;line-height:0;padding:0;transform:translateY(-7px)}
 .mail-view-own-cell .mail-view-own-badge{width:24px;height:24px;min-width:24px}
 .mail-view-own-cell .mail-view-own-badge{margin-right:0}
+.mail-view-own-inline-cell:has([data-checks="question"]){transform:none;align-self:center;vertical-align:middle;width:20px;height:20px;flex:0 0 20px;margin-inline-end:10px}
+.mail-view-own-cell .mail-view-own-badge[data-checks="question"]{width:20px;height:20px;min-width:20px;color:var(--mv-row-icon-ink,var(--mv-on-mute))}
+.mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{opacity:var(--mv-row-icon-opacity,1)}
+tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{opacity:1}
 .mail-view-own-overlay{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif}
 .mail-view-own-panel{background:var(--mv-bg);color:var(--mv-on);width:90%;max-width:560px;max-height:80vh;overflow:auto;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55)}
 .mail-view-own-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 12px}
@@ -652,6 +656,32 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
     }
   }
 
+  function alignQuestionMark(cell, badge, recipientCell) {
+    const starCell = recipientCell.previousElementSibling;
+    const star = starCell?.querySelector('[role="button"], svg');
+    const checkboxCell = starCell?.previousElementSibling;
+    const checkbox = checkboxCell?.querySelector('[role="checkbox"], input[type="checkbox"], svg');
+    if (!star || !checkbox) return;
+    const sr = star.getBoundingClientRect();
+    const cr = checkbox.getBoundingClientRect();
+    const br = badge.getBoundingClientRect();
+    if (!sr.width || !cr.width || !br.width) return;
+    const starX = sr.left + sr.width / 2;
+    const pitch = starX - (cr.left + cr.width / 2);
+    const dx = starX + pitch - (br.left + br.width / 2);
+    const dy = sr.top + sr.height / 2 - (br.top + br.height / 2);
+    cell.style.transform = `translate(${dx}px, ${dy}px)`;
+
+    // The checkbox is neutral even when the adjacent star is selected.
+    const paint = getComputedStyle(checkbox);
+    const stroke = checkbox.querySelector("[stroke]");
+    let ink = stroke ? getComputedStyle(stroke).stroke : paint.color;
+    if (/_white_/i.test(paint.backgroundImage)) ink = "white";
+    else if (/_black_/i.test(paint.backgroundImage)) ink = "black";
+    badge.style.setProperty("--mv-row-icon-ink", ink);
+    badge.style.setProperty("--mv-row-icon-opacity", paint.opacity);
+  }
+
   async function renderOwnBadges() {
     const kind = ownPageKind();
     if (!kind) { stripOwnBadges(); return; }
@@ -746,6 +776,10 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--
       else if (dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
       else if (dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
       else row.appendChild(ownCell);
+      if (badgeInfo.checks === "question" && recipientCell && ownCell.parentElement === recipientCell) {
+        alignQuestionMark(ownCell, badgeEl, recipientCell);
+        continue;
+      }
       // Align the glyph center to the recipient line, not the full row height.
       // Gmail rows with attachments are two lines tall, so middle alignment
       // would drop the icon below the star and checkbox line.
