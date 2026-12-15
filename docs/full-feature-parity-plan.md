@@ -24,7 +24,7 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 | `MV-02` | Account ownership/isolation and service configuration | Adopt single-account safety; OAuth deferred |
 | `MV-03` | Pixel tracking, send/Undo/schedule identity and history | Adopt |
 | `MV-04` | Per-link redirects, history and notifications | Adopt |
-| `MV-05` | Auto/manual compose modes and templates | Adopt |
+| `MV-05` | Auto/manual compose modes (templates removed by user decision) | Adopt modes; templates excluded |
 | `MV-06` | Best Time calendar and native scheduling | Adopt with Mail View data provenance |
 | `MV-07` | Sent/Scheduled/search badges, double checks and activity timeline | Adopt |
 | `MV-08` | Desktop/email notifications, reminders, hot/revival/no-reply policies | Adopt in phases; Gmail authorization blocks no-reply |
@@ -38,7 +38,7 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Keep the existing unpacked-extension directory, extension ID, `serviceConfig` key, Worker URL, and API token. Upgrades must never require token regeneration or resaving.
 - [ ] Keep the Mail View name and original assets. Reproduce layout and behavior without copying vendor brands, logos, OAuth clients, private endpoints, or authentication state.
 - [ ] Add no signature, logo, footer, label, or visible tracking disclosure to outgoing mail.
-- [ ] Store no email body on the Worker. Store only subject, recipients, send/schedule time, link destinations, tracking events, settings, and user-created templates.
+- [ ] Store no email body on the Worker. Store only subject, recipients, send/schedule time, link destinations, tracking events, and settings. Templates were removed by user decision and migration 0005 drops the templates table; do not reintroduce them.
 - [ ] Use real data and real actions. Do not ship sample records, fake analytics, disabled placeholder buttons, or controls that only look functional.
 - [ ] Keep Gmail's native editor, prompt, signature, quoted history, Send controls, formatting controls, focus, scrolling, and dialog dimensions intact.
 - [ ] Keep the existing read-only TrackMailBox and Mailsuite status adapters, with bounded selector tests and no vendor token/API access.
@@ -57,7 +57,7 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Use Material typography hierarchy with Roboto/system fallback.
 - [ ] Package Google Material Symbols Outlined `markunread_mailbox`, fill 0, weight 400, grade 0, optical size 24, locally under its Apache license. No remote font or stylesheet dependency.
 - [ ] Replace extension icons at 16/48/128, side-panel brand, Gmail header, empty states and relevant Mail View mail glyphs with the local `markunread_mailbox` symbol.
-- [ ] Apply the tokens consistently to the side panel, Gmail header panel, compose automatic/manual modes, templates, badges, timeline, toast/error UI and Best Time calendar. Do not recolor or reshape Gmail-owned UI.
+- [ ] Apply the tokens consistently to the side panel, Gmail header panel, compose controls, badges, timeline, toast/error UI and Best Time calendar. Do not recolor or reshape Gmail-owned UI.
 - [ ] Validate normal and narrow screenshots, text/icon contrast, keyboard focus, native Gmail hit targets and unchanged M0 geometry before approval.
 
 ## TrackMailBox 1.2.5 inventory
@@ -114,7 +114,9 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Per-compose Track Links control.
 - [ ] Toolbar never overlaps Gmail Send, prompt, formatting buttons, signature, or quoted history.
 
-### Templates
+### Templates (vendor inventory only, not adopted)
+
+Mail View removed templates by user decision. Migration 0005 drops the templates table, the Worker has no template routes, and the extension sends no template messages. The vendor details below are retained as inventory evidence only.
 
 - [ ] Use Template button with file icon, label, chevron, open/closed states.
 - [ ] 360px dropdown with title, search icon/input, loading state, error state, empty state, no-results state.
@@ -275,7 +277,7 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 
 ### Mailsuite features to evaluate later, not part of tracker parity
 
-- [ ] Email templates. Already selected through TrackMailBox parity.
+- [ ] Email templates. Excluded by user decision; migration 0005 drops the templates table and the Worker returns 404 for template routes.
 - [ ] Tracked buttons with custom link labels/styles. Useful enhancement; schedule after core link tracking.
 - [ ] Custom tracking domain. Useful for deliverability/trust but requires domain/DNS setup; defer.
 - [ ] Mailing lists and contact notes. Defer unless a lightweight CRM is explicitly requested.
@@ -309,12 +311,31 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Video/voice recording controls.
 - [ ] Attachment favorite/folder actions and create/move dialogs.
 
+## Reconciliation status, 2026-12-15
+
+This section records tested behavior only. Local Worker/D1 integration and headless Gmail fixtures are labeled as such. They are not real Gmail account evidence. Compose placement and the flicker fix in `extension/compose.js` are owned by the Paid Thread in master and were not edited by the Sent status slice.
+
+| ID | Status | Evidence and limitation |
+| --- | --- | --- |
+| `MV-01` | Partial | Safe mounting, lifecycle, and header placement code lives in master `compose.js`/`content.js`. This slice did not edit `compose.js`. Real Gmail placement verification is still pending the Paid Thread check. |
+| `MV-02` | Partial | `serviceConfig` key, Worker URL, and API token are preserved exactly, and settings are server backed in D1. There is no OAuth and no per Gmail account isolation beyond the single private service token, by design for this build. |
+| `MV-03` | Implemented, locally verified | Pixel tracking, idempotent sent markers, and `scheduledAt` time gates are covered by local D1 integration: pre-send and pre-schedule pixel/click events are ignored, post-schedule events count, and sent retries preserve the original `sentAt`. Matching is one-to-one by recipient plus subject plus send date with pagination beyond the first 1,000 records. There is no stable Gmail thread/message identifier link yet, so subject, recipient, and date remain a bounded fallback and ambiguous rows stay untracked. |
+| `MV-04` | Implemented, locally verified | Per-link redirects return 302 to the original destination and record clicks only at or after the actual send time. Detail and links endpoints return per-link counts and click history, and the background sends click notifications. |
+| `MV-05` | Implemented in master; templates excluded | The approved icon-only compose controls (plain receipt in both states, `web_traffic`, calendar) sit in the native action group before More options, default on, with per-draft opt-out only. Templates were removed by user decision: migration 0005 drops the table and template routes return 404. Real Gmail compose verification remains with the Paid Thread compose fix. |
+| `MV-06` | Implemented, locally verified | The calendar analytics endpoint buckets real `messages` and `open_events` rows by local date and hour using the caller's UTC offset, with sent, scheduled, and open counts, and labelled fallback suggestions when history is sparse. Native picker binding exists in master `compose.js` and fails closed; real picker behavior is unverified in this slice. |
+| `MV-07` | Implemented, fixture verified | Sent rows show one green check plus a muted companion before engagement, both checks green after a recorded open or click, a question mark when unmatched or ambiguous, and a clock for future scheduled sends. Live open, click, and sent-confirmation events patch an already-open list. Scoped `in:sent` and `in:scheduled` searches and tall-row resize are covered by the repo fixture in `tests/sent-status/`. The Paid Thread is separately checking current badge rendering in real Gmail. |
+| `MV-08` | Partial | Desktop open and click notifications, first-open email, and 24/48/72-hour unopened reminders are implemented. Reminder jobs are deduplicated by message and kind, due from the actual `sentAt` (the scheduled time for scheduled mail), and cancelled by a recorded open. Hot/open spike, old conversation revival, no-reply detection, mute controls, and daily reports are not implemented. |
+| `MV-09` | Partial | The side panel provides the message list, search, status filters, per-message timeline detail, and settings. List loading now follows Worker pages beyond 1,000 records. Record deletion, export, charts, period comparison, and recipient history are not implemented. |
+| `MV-10` | Blocked | Multi-recipient identity stays blocked until real per-recipient delivery exists. Mail View must never invent a recipient identity from a shared pixel. |
+| `MV-11` | Preserved | The read-only TrackMailBox and Mailsuite status adapters in `content.js` are unchanged by this slice and read only what those extensions render on the current page. |
+| `MV-12` | Partial | This slice passed syntax checks, manifest JSON validation, a Worker dry run, local D1 integration, and headless fixtures, with no manifest diff and no `extension/content/` directory. Deploy, extension reload, and signed-in Gmail gates are still pending Paid Thread review, so the release is not ready. |
+
 ## Current Mail View status
 
-The current source contains Worker open/click tracking, desktop open/click notifications, first-open email, unopened reminders, settings/templates storage, a side panel, Gmail badges/timeline, compose controls and Best Time work. It is **not release-ready**.
+The current source contains Worker open/click tracking, desktop open/click notifications, first-open email, unopened reminders, server-backed settings, a side panel, Gmail badges/timeline, compose controls, and Best Time work. Templates are removed. It is **not release-ready**: the matrix above is the current status, and the remaining unchecked gates below still apply. Recipient-safe one-to-one matching, scheduled-route refresh, and pagination beyond 1,000 records are addressed by the Sent status slice; compose footer insertion and flicker repair remain with the Paid Thread in master.
 
-- [ ] Fix the real Gmail release blockers from the Astra audit before feature expansion: verified footer insertion, stable outer frame, quiet blank-recipient state, visible intercepted-send progress, draft-bound scheduling, signature/quoted-history preservation, recipient-safe record matching, scheduled-route refresh, compose teardown, verified header insertion and observer-loop control.
-- [ ] Replace synthetic fixture assumptions that required the Gmail dialog to grow or blank recipients to error.
+- [ ] Fix the remaining real Gmail release blockers from the Astra audit before feature expansion: verified footer insertion, stable outer frame, quiet blank-recipient state, visible intercepted-send progress, draft-bound scheduling, signature/quoted-history preservation, compose teardown, verified header insertion and observer-loop control.
+- [ ] Replace any remaining synthetic fixture assumptions that required the Gmail dialog to grow or blank recipients to error.
 - [ ] Run real signed-in Gmail gates in an isolated Chrome profile after each milestone. Fixture success alone is insufficient.
 - [ ] Use a staging Worker, staging D1 database, test API token, disposable Gmail sender/recipient and test email sink. Production Worker deployment and the user's installed extension reload remain paused until the final gate.
 - [ ] Record candidate commit/hash, extension ID/path, Chrome profile, Worker version and D1 migration set for every real-browser result.

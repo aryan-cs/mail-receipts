@@ -603,10 +603,14 @@ export default {
       return row ? json({ id, sentAt: row.sent_at }) : json({ error: 'Not found' }, 404);
     }
     if (request.method === 'GET' && url.pathname === '/api/messages') {
+      const rawLimit = Number(url.searchParams.get('limit'));
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(1000, Math.trunc(rawLimit))) : 1000;
+      const rawOffset = Number(url.searchParams.get('offset'));
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.min(1000000, Math.trunc(rawOffset))) : 0;
       const result = await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM clicks c
         WHERE c.message_id = m.id) AS click_count FROM messages m
-        ORDER BY m.created_at DESC LIMIT 1000`).all();
-      return json({ rows: result.results.map(readable) });
+        ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`).bind(limit, offset).all();
+      return json({ rows: result.results.map(readable), limit, offset, hasMore: result.results.length === limit });
     }
     const detailMatch = url.pathname.match(/^\/api\/messages\/([0-9a-f-]+)$/i);
     if (request.method === 'GET' && detailMatch) {

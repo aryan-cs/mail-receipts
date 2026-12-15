@@ -422,6 +422,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       .toLowerCase()
       .replace(/\s+/g, " ")
       .trim()
+      .replace(/^\(no subject\)$/, "")
       .replace(/^((re|aw|fwd?)\s*:\s*)+/i, "")
       .trim();
   }
@@ -430,36 +431,125 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return new Set(String(value || "").toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || []);
   }
 
-  function matchOwnRecord(subject, recipient) {
-    const needle = normalizeOwnSubject(subject);
-    if (!needle) return null;
-    const tokens = ownEmailTokens(recipient);
-    const recipientText = String(recipient || "").toLowerCase();
-    if (!tokens.size && !recipientText.trim()) return null;
-    let best = null;
-    let bestScore = -1;
-    let bestStamp = -1;
-    for (const record of ownRows) {
-      if (!record || typeof record !== "object") continue;
-      if (normalizeOwnSubject(record.subject) !== needle) continue;
-      const recipients = Array.isArray(record.recipients) ? record.recipients : [];
-      let score = 0;
-      for (const item of recipients) {
-        if (typeof item !== "string" || !item.trim()) continue;
-        const itemTokens = ownEmailTokens(item);
-        if (tokens.size && [...itemTokens].some(token => tokens.has(token))) score = Math.max(score, 3);
-        else if (recipientText && recipientText.includes(item.trim().toLowerCase())) score = Math.max(score, 2);
-      }
-      // Subject alone never matches. Recipient evidence is required.
-      if (!score) continue;
-      const stamp = Date.parse(record.sentAt || record.createdAt || "") || 0;
-      if (score > bestScore || (score === bestScore && stamp > bestStamp)) {
-        best = record;
-        bestScore = score;
-        bestStamp = stamp;
+  // Normalized subject and send time per record, cached until a sent
+  // confirmation patches the record. Visible rows are matched one-to-one
+  // against these (see assignOwnRecords) so two identical messages can
+  // never borrow each other's record.
+  const ownMetaByRecord = new WeakMap();
+  function ownRecordMeta(record) {
+    let meta = ownMetaByRecord.get(record);
+    if (!meta) {
+      meta = {
+        subject: normalizeOwnSubject(record.subject),
+        sentMs: record.sentAt ? Date.parse(record.sentAt) : NaN
+      };
+      ownMetaByRecord.set(record, meta);
+    }
+    return meta;
+  }
+
+  function parseOwnRowDate(text, nowMs) {
+    const value = String(text || "").trim();
+    if (!value) return NaN;
+    // Scheduled rows are labelled "Scheduled", and Date.parse invents a
+    // January date for text like "Scheduled, 2026". Only real date text
+    // (a month name or a numeric day/month) counts as a row date.
+    if (!/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(value) &&
+        !/\b\d{1,2}[\/-]\d{1,2}/.test(value)) return NaN;
+    if (/\b\d{4}\b/.test(value)) {
+      const ms = Date.parse(value);
+      return Number.isFinite(ms) ? ms : NaN;
+    }
+    // Gmail omits the year for current-year rows. Date.parse("Dec 17")
+    // would invent a past year, so try the neighbouring years instead.
+    const year = new Date(nowMs).getFullYear();
+    let best = NaN;
+    let bestDelta = Infinity;
+    for (const candidateYear of [year - 1, year, year + 1]) {
+      const ms = Date.parse(value + ", " + candidateYear);
+      if (!Number.isFinite(ms)) continue;
+      const delta = Math.abs(ms - nowMs);
+      if (delta < bestDelta) {
+        bestDelta = delta;
+        best = ms;
       }
     }
     return best;
+  }
+
+  // One-to-one assignment of visible rows to tracking records. A record
+  // is used at most once and eligibility for the current folder is part
+  // of candidacy, so a pending duplicate can never shadow a sent one.
+  // Closest date pairs are assigned first; a row whose best candidates
+  // tie on score and distance stays untracked.
+  function assignOwnRecords(rowList, kind, nowMs) {
+    const assigned = new Map();
+    const perRow = [];
+    for (const row of rowList) {
+      const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
+      const recipient = rowRecipient(row) || "";
+      const needle = normalizeOwnSubject(subject);
+      const blank = !needle;
+      const tokens = ownEmailTokens(recipient);
+      const recipientText = recipient.toLowerCase();
+      const info = {row, blank, candidates: [], blocked: false};
+      perRow.push(info);
+      if (!tokens.size && !recipientText.trim()) continue;
+      const rowDateMs = parseOwnRowDate(getDateText(row), nowMs);
+      for (const record of ownRows) {
+        if (!record || typeof record !== "object") continue;
+        const meta = ownRecordMeta(record);
+        if (meta.subject !== needle) continue;
+        const sentMs = meta.sentMs;
+        if (kind === "sent" && !(Number.isFinite(sentMs) && sentMs <= nowMs)) continue;
+        if (kind === "scheduled" && !(Number.isFinite(sentMs) && sentMs > nowMs)) continue;
+        let score = 0;
+        const recipients = Array.isArray(record.recipients) ? record.recipients : [];
+        for (const item of recipients) {
+          if (typeof item !== "string" || !item.trim()) continue;
+          const itemTokens = ownEmailTokens(item);
+          if (tokens.size && [...itemTokens].some(token => tokens.has(token))) score = Math.max(score, 3);
+          else if (recipientText && recipientText.includes(item.trim().toLowerCase())) score = Math.max(score, 2);
+        }
+        // Subject alone never matches. Recipient evidence is required.
+        if (!score) continue;
+        if (blank && score < 3) continue;
+        const distance = Number.isFinite(rowDateMs) && Number.isFinite(sentMs)
+          ? Math.abs(sentMs - rowDateMs)
+          : Infinity;
+        // Blank subjects match only on an exact recipient plus a row
+        // date that lines up with the send, within two days.
+        if (blank && distance > 2 * 24 * 60 * 60 * 1000) continue;
+        // A record sent more than a week from the row date is a different
+        // message that happens to share the subject and recipient.
+        if (!blank && Number.isFinite(distance) && distance > 7 * 24 * 60 * 60 * 1000) continue;
+        info.candidates.push({record, score, distance, stamp: Number.isFinite(sentMs) ? sentMs : 0});
+      }
+      info.candidates.sort((a, b) => (b.score - a.score) || (a.distance - b.distance) || (b.stamp - a.stamp));
+      // Ambiguous when the two best candidates tie on score and date
+      // distance: the row stays untracked rather than borrowing another
+      // message's open state. Dates separate almost every real tie.
+      if (info.candidates.length > 1) {
+        const top = info.candidates[0];
+        const next = info.candidates[1];
+        if (top.score === next.score && top.distance === next.distance) info.blocked = true;
+      }
+    }
+    // Closest pairs first, so an exact date match wins its record even
+    // when an identical untracked row sits above it in the list.
+    const pairs = [];
+    for (const info of perRow) {
+      if (info.blocked) continue;
+      for (const candidate of info.candidates) pairs.push({row: info.row, ...candidate});
+    }
+    pairs.sort((a, b) => (b.score - a.score) || (a.distance - b.distance) || (b.stamp - a.stamp));
+    const usedRecords = new Set();
+    for (const pair of pairs) {
+      if (assigned.has(pair.row) || usedRecords.has(pair.record)) continue;
+      assigned.set(pair.row, pair.record);
+      usedRecords.add(pair.record);
+    }
+    return assigned;
   }
 
   // Material Symbols glyphs, inlined so Gmail rows stay crisp. The checks use
@@ -682,7 +772,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     badge.style.setProperty("--mv-row-icon-opacity", paint.opacity);
   }
 
-  async function renderOwnBadges() {
+  async function renderOwnBadges(force) {
     const kind = ownPageKind();
     if (!kind) { stripOwnBadges(); return; }
     ensureOwnStyles();
@@ -698,17 +788,11 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     const main = document.querySelector('[role="main"]');
     if (!main) return;
     const nowMs = Date.now();
-    for (const row of main.querySelectorAll("tr.zA")) {
-      if (!isVisible(row)) continue;
+    const visibleRows = Array.from(main.querySelectorAll("tr.zA")).filter(isVisible);
+    const assignedByRow = assignOwnRecords(visibleRows, kind, nowMs);
+    for (const row of visibleRows) {
       const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
-      const recipient = rowRecipient(row) || "";
-      let record = matchOwnRecord(subject, recipient);
-      // Eligibility by page: Sent matches only records already sent; Scheduled only future-dated.
-      if (record) {
-        const sentMs = record.sentAt ? Date.parse(record.sentAt) : NaN;
-        if (kind === "sent" && !(Number.isFinite(sentMs) && sentMs <= nowMs)) record = null;
-        if (kind === "scheduled" && !(Number.isFinite(sentMs) && sentMs > nowMs)) record = null;
-      }
+      let record = assignedByRow.get(row) || null;
       let badgeInfo;
       if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
       else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "schedule"};
@@ -724,7 +808,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       // that hidden container where it never renders.
       const placedInline = Boolean(existingCell && recipientCell && existingCell.parentNode === recipientCell);
       const placedByRecipient = !recipientCell || placedInline;
-      if (placedByRecipient && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
+      if (!force && placedByRecipient && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
       if (existingCell) existingCell.remove();
       const dateCell = row.querySelector(".xW");
       const cellTag = dateCell && dateCell.tagName === "TD" ? "td" : (row.querySelector("td") ? "td" : "div");
@@ -833,12 +917,59 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   }
 
   chrome.runtime.onMessage.addListener(message => {
-    if (message?.type === "SERVICE_OPEN_EVENT" ||
-        message?.type === "SERVICE_CLICK_EVENT" ||
-        message?.type === "SERVICE_SENT_CONFIRMED") {
+    const type = message?.type;
+    if (type !== "SERVICE_OPEN_EVENT" &&
+        type !== "SERVICE_CLICK_EVENT" &&
+        type !== "SERVICE_SENT_CONFIRMED") return;
+    const event = message.event && typeof message.event === "object" ? message.event : null;
+    const id = event?.id || message.id;
+    const record = id ? ownRows.find(item => item && item.id === id) : null;
+    let patched = false;
+    if (record) {
+      if (type === "SERVICE_OPEN_EVENT") {
+        const count = Number(event?.openCount);
+        if (Number.isFinite(count) && count > 0) record.openCount = count;
+        if (event?.firstOpenAt) record.firstOpenAt = event.firstOpenAt;
+        if (event?.lastOpenAt) record.lastOpenAt = event.lastOpenAt;
+        if (!record.firstOpenAt && !record.lastOpenAt) {
+          const stamp = new Date().toISOString();
+          record.firstOpenAt = stamp;
+          record.lastOpenAt = stamp;
+        }
+        if (!(Number(record.openCount) > 0)) record.openCount = 1;
+        patched = true;
+      } else if (type === "SERVICE_CLICK_EVENT") {
+        const count = Number(event?.clickCount);
+        record.clickCount = Number.isFinite(count) && count > 0
+          ? count
+          : (Number(record.clickCount) || 0) + 1;
+        patched = true;
+      } else if (message.sentAt) {
+        record.sentAt = message.sentAt;
+        ownMetaByRecord.delete(record);
+        patched = true;
+      }
+    }
+    if (patched) {
+      // The event payload is authoritative for this record, so an
+      // already-open list updates now instead of waiting out the cache.
+      ownFetchedAt = Date.now();
+      void renderOwnBadges();
+    } else {
       ownFetchedAt = 0;
+      void refreshOwnRows().then(() => {
+        if (ownPageKind()) void renderOwnBadges();
+      });
       void renderOwnBadges();
     }
+  });
+
+  let ownResizeTimer = null;
+  window.addEventListener("resize", () => {
+    clearTimeout(ownResizeTimer);
+    ownResizeTimer = setTimeout(() => {
+      if (ownPageKind()) void renderOwnBadges(true);
+    }, 150);
   });
 
 

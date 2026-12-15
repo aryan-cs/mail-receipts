@@ -35,7 +35,7 @@ All `/api` HTTP requests require `Authorization: Bearer <API_TOKEN>` except the 
 | --- | --- |
 | `POST /api/messages` with `{"subject":"...","recipients":["..."],"links":["https://..."]}` | `201 {"id":"...","pixelUrl":"https://.../p/...gif","links":[{"id":"...","url":"...","redirectUrl":"https://.../r/..."}]}`. `links` is optional (http/https only, max 50), is ignored when link tracking is off, and the request returns 403 when global tracking is off |
 | `POST /api/messages/:id/sent` with optional final `subject`, `recipients`, and `scheduledAt` (ISO timestamp) | `{"id":"...","sentAt":"..."}` |
-| `GET /api/messages` | `{"rows":[...]}` with the newest 1,000 messages, including `clickCount` |
+| `GET /api/messages?limit=<1-1000>&offset=<n>` | `{"rows":[...],"limit":<n>,"offset":<n>,"hasMore":<bool>}` with newest messages first (stable `created_at DESC, id DESC` order) and `clickCount` per row. Defaults are `limit=1000`, `offset=0`. The extension follows pages until a short page arrives, so records behind the first page still match their Gmail rows |
 | `GET /api/messages/:id` | Message detail with `clicks`, per-link counts, and a sorted `timeline` (created, sent, opened, clicked) |
 | `GET /api/messages/:id/links` | `{"links":[...]}` with per-link click counts |
 | `GET /r/:linkId` (no bearer token) | `302` redirect to the original URL; the click is recorded only at or after the message's send time |

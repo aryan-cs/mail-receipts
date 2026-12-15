@@ -472,8 +472,28 @@ async function handleServiceMessage(message) {
     case "SERVICE_CONFIGURE":
       return await configureService(message);
     case "SERVICE_LIST": {
-      const payload = await serviceRequest("/api/messages", { method: "GET" });
-      return { rows: Array.isArray(payload.rows) ? payload.rows : [] };
+      // The Worker pages at 1,000 rows. Follow pages until a short one
+      // arrives so records behind the first page still match their rows.
+      const pageSize = 1000;
+      const rows = [];
+      const seenIds = new Set();
+      for (let page = 0; page < 20; page += 1) {
+        const payload = await serviceRequest(`/api/messages?limit=${pageSize}&offset=${page * pageSize}`, { method: "GET" });
+        const batch = Array.isArray(payload.rows) ? payload.rows : [];
+        for (const row of batch) {
+          // An older Worker ignores limit/offset and returns the same
+          // first page every time. Dedupe by id so that case cannot
+          // duplicate records before the Worker is redeployed.
+          const key = row && typeof row.id === "string" ? row.id : null;
+          if (key) {
+            if (seenIds.has(key)) continue;
+            seenIds.add(key);
+          }
+          rows.push(row);
+        }
+        if (batch.length < pageSize) break;
+      }
+      return { rows };
     }
     case "SERVICE_CREATE": {
       const config = await readServiceConfig();
