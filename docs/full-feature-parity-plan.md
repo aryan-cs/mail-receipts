@@ -2,6 +2,12 @@
 
 This document is the implementation contract for the Free Thread. It inventories the current TrackMailBox 1.2.5 and Mailsuite 12.107.1 Chrome packages, identifies the parts Mail View should reproduce, and defines the checks required before release.
 
+## Approved Gmail controls
+
+The approved compose layout takes precedence over vendor screenshots and earlier milestone descriptions. Read Receipts (plain receipt in both states), Link Tracking (web_traffic), and Schedule Send (calendar) sit in the native action group immediately before More options. Both tracking switches default on. Turning either off for one message preserves the default for the next draft. Both modes use icon-only controls with accessible names and tooltips. Selection uses a 28px pale blue tile with 8px corners on 32px centers. Keyboard focus uses a tint. Keep one toolbar per draft, including when the Gemini prompt is editable.
+
+In Sent, a confirmed tracked send with no engagement has one green check and one muted check. An observed open or click turns both green. An unmatched message shows a question mark. A future scheduled send shows a clock. Compare each status with the native checkbox and star in ordinary and attachment rows. Verify the transition on an already-open list and check the timeline for the corresponding event.
+
 ## Evidence and confidence
 
 - TrackMailBox package: official CRX for `ehjodlhmklenpehdmniggfnanblabodg`, extracted read-only at `/tmp/trackmailbox-extracted`. CRX SHA-256: `9551b8fb7754959782552e76509cf3cd9272277a6ada1963afd27b21ac2fc25d`. REA application Evidence: `ev_e9930885e24afae942460c57e0b6a54ba7a28847cce258d84c2c0e1ad6f5f608`; application inventory complete, semantic relations partial. Shipped-file corroboration: `content/`, `popup/`, `background/service-worker.js`, manifest, CSS, images, and the [official FAQ](https://trackmailbox.com/faq).
@@ -84,7 +90,7 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Account-mismatch panel variant.
 - [ ] Outside-click and Escape dismissal; no duplicate panel/button after Gmail rerenders.
 
-### Compose: automatic mode
+### Vendor compose inventory (automatic mode)
 
 - [ ] One full-width extension row mounted outside editor/signature/native action group.
 - [ ] Use Template button with file icon and chevron.
@@ -97,7 +103,7 @@ Inventory bullets below describe vendor surfaces. Implementation work and milest
 - [ ] Auto preparation after a committed recipient; debounce recipient, subject, and body-link changes.
 - [ ] Progress and failure state must remain visible when Send is intercepted.
 
-### Compose: manual mode
+### Vendor compose inventory (manual mode)
 
 - [ ] Separate Use Template selector.
 - [ ] Full-width 12px-radius slate toolbar.
@@ -338,7 +344,7 @@ The current source contains Worker open/click tracking, desktop open/click notif
 
 ### M2 — TrackMailBox-equivalent compose and header behavior
 
-- [ ] Auto/manual modes, templates, pills, manual toolbar, header toggle panel, errors/toasts and all states above.
+- [ ] Verify automatic and manual tracking, the approved icon-only compose controls, header toggle panel, and error and retry feedback.
 - [ ] Calendar UI and native schedule integration.
 - [ ] Real Gmail matrix and visual comparison for functional placement, spacing, responsive behavior and interaction states, using Mail View's original identity.
 - [ ] Astra medium visual approval.
