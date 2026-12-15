@@ -28,14 +28,13 @@
 
   const WEB_TRAFFIC_PATH = "M2 12L2 10L5 10L5 12ZM5.4 17.55L4 16.1L6.1 14L7.55 15.4ZM6.1 8L4 5.9L5.4 4.45L7.55 6.6ZM18 20L13.25 15.25L12 19L9 9L19 12L15.3 13.3L20 18ZM10 6L10 3L12 3L12 6ZM15.9 8L14.45 6.6L16.6 4.45L18 5.85Z";
   const RECEIPT_LONG_PATH = "M6 22Q4.75 22 3.88 21.12Q3 20.25 3 19V16H6V2L7.5 3.5L9 2L10.5 3.5L12 2L13.5 3.5L15 2L16.5 3.5L18 2L19.5 3.5L21 2V19Q21 20.25 20.12 21.12Q19.25 22 18 22ZM18 20Q18.43 20 18.71 19.71Q19 19.43 19 19V5H8V16H17V19Q17 19.43 17.29 19.71Q17.57 20 18 20ZM9 9V7H15V9ZM9 12V10H15V12ZM17 9Q16.57 9 16.29 8.71Q16 8.43 16 8Q16 7.58 16.29 7.29Q16.57 7 17 7Q17.43 7 17.71 7.29Q18 7.58 18 8Q18 8.43 17.71 8.71Q17.43 9 17 9ZM17 12Q16.57 12 16.29 11.71Q16 11.43 16 11Q16 10.57 16.29 10.29Q16.57 10 17 10Q17.43 10 17.71 10.29Q18 10.57 18 11Q18 11.43 17.71 11.71Q17.43 12 17 12ZM6 20H15V18H5V19Q5 19.43 5.29 19.71Q5.58 20 6 20ZM5 20Q5 20 5 19.71Q5 19.43 5 19V18V20Z";
-  const RECEIPT_LONG_OFF_PATH = "M20.48 23.3L19 21.82Q18.75 21.9 18.51 21.95Q18.27 22 18 22H6Q4.75 22 3.88 21.12Q3 20.25 3 19V16H6V8.82L0.68 3.5L2.1 2.08L21.9 21.88ZM6 20H17.18L15.18 18H5V19Q5 19.43 5.29 19.71Q5.58 20 6 20ZM21 18.18L19 16.18V5H7.83L6 3.17V2L7.5 3.5L9 2L10.5 3.5L12 2L13.5 3.5L15 2L16.5 3.5L18 2L19.5 3.5L21 2ZM8 16H13.18L8 10.82ZM11.88 9L9.88 7H15V9ZM14.88 12L12.88 10H15V12ZM17 12Q16.57 12 16.29 11.71Q16 11.43 16 11Q16 10.57 16.29 10.29Q16.57 10 17 10Q17.43 10 17.71 10.29Q18 10.57 18 11Q18 11.43 17.71 11.71Q17.43 12 17 12ZM17 9Q16.57 9 16.29 8.71Q16 8.43 16 8Q16 7.58 16.29 7.29Q16.57 7 17 7Q17.43 7 17.71 7.29Q18 7.58 18 8Q18 8.43 17.71 8.71Q17.43 9 17 9ZM5 20Q5 20 5 19.71Q5 19.43 5 19V18V20Z";
 
   function svgIcon(name, size) {
     const span = document.createElement("span");
     span.className = "mail-view-icon";
     span.setAttribute("aria-hidden", "true");
-    if (name === "mailbox" || name === "webtraffic" || name === "receipt" || name === "receiptoff") {
-      const iconPath = name === "mailbox" ? MAILBOX_PATH : name === "webtraffic" ? WEB_TRAFFIC_PATH : name === "receipt" ? RECEIPT_LONG_PATH : RECEIPT_LONG_OFF_PATH;
+    if (name === "mailbox" || name === "webtraffic" || name === "receipt") {
+      const iconPath = name === "mailbox" ? MAILBOX_PATH : name === "webtraffic" ? WEB_TRAFFIC_PATH : RECEIPT_LONG_PATH;
       span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + iconPath + '"/></svg>';
     } else {
       span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
@@ -118,8 +117,6 @@
       ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-pill-opens[data-enabled='true'] .mv-receipt-off{display:none}",
-      ".mail-view-pill-opens[data-enabled='false'] .mv-receipt-on{display:none}",
       ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:12px 16px;margin:8px 0;background:var(--mv-surface);border:none;border-radius:28px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-bar[data-state='enabled']{background:var(--mv-surface)}",
       ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
@@ -1924,17 +1921,7 @@
     input.setAttribute("aria-label", kind === "opens" ? "Read receipts for this message" : "Link tracking for this message");
     input.setAttribute("role", "switch");
     label.appendChild(input);
-    if (kind === "opens") {
-      const receiptOn = svgIcon("receipt", 20);
-      receiptOn.classList.add("mv-receipt-on");
-      label.appendChild(receiptOn);
-      const receiptOff = svgIcon("receiptoff", 20);
-      receiptOff.classList.add("mv-receipt-off");
-      label.appendChild(receiptOff);
-    } else {
-      const iconSpan = svgIcon("webtraffic", 20);
-      label.appendChild(iconSpan);
-    }
+    label.appendChild(svgIcon(kind === "opens" ? "receipt" : "webtraffic", 20));
     if (kind === "opens") {
       state.checkbox = input;
       state.opensPill = label;
