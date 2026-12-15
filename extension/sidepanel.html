@@ -3,8 +3,8 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="color-scheme" content="dark light">
-    <title>Mail View</title>
+    <meta name="color-scheme" content="light dark">
+    <title>Mail Receipts</title>
     <link rel="stylesheet" href="sidepanel.css">
     <script src="sidepanel.js" defer></script>
   </head>
@@ -12,14 +12,9 @@
     <div class="app-shell">
       <header class="app-header">
         <div class="brand">
-          <span class="brand-icon" aria-hidden="true">
-            <svg viewBox="0 0 32 32" fill="none">
-              <path d="m5.5 16 5 5 8-10" />
-              <path d="m13.5 16 5 5 8-10" />
-            </svg>
-          </span>
+          <span class="brand-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14V10H4Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20H20Q20 20 20 20Q20 20 20 20V10Q20 10 20 10Q20 10 20 10H10V8H20Q20.825 8 21.413 8.587Q22 9.175 22 10V20Q22 20.825 21.413 21.413Q20.825 22 20 22H4Q3.175 22 2.588 21.413Q2 20.825 2 20V10Q2 9.175 2.588 8.587Q3.175 8 4 8H6V2H14V6H8V14ZM4 10V14V10Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20Q4 20 4 20Q4 20 4 20V10Q4 10 4 10Q4 10 4 10Z"/></svg></span>
           <div class="brand-copy">
-            <h1>Mail View</h1>
+            <h1>Mail Receipts</h1>
             <p>Tracking status</p>
           </div>
         </div>
@@ -121,29 +116,6 @@
             <p id="serviceEmptyDescription">Loading saved configuration.</p>
           </div>
 
-          <details class="templates-panel" id="templatesPanel">
-            <summary>Templates</summary>
-            <div class="templates-body">
-              <ol class="template-list" id="templateList" aria-label="Saved templates"></ol>
-              <p class="template-empty" id="templateEmpty" role="status">No templates yet. Save one below to reuse it in Gmail compose.</p>
-              <form class="template-form" id="templateForm" novalidate>
-                <input type="hidden" id="templateId">
-                <label for="templateName">Name</label>
-                <input id="templateName" type="text" placeholder="Follow-up" autocomplete="off">
-                <label for="templateSubject">Subject</label>
-                <input id="templateSubject" type="text" placeholder="Subject line" autocomplete="off">
-                <label for="templateBodyText">Body text</label>
-                <textarea id="templateBodyText" rows="4" placeholder="Plain text body"></textarea>
-                <label for="templateBodyHtml">Body HTML (optional)</label>
-                <textarea id="templateBodyHtml" rows="3" placeholder="<p>HTML body</p>"></textarea>
-                <div class="service-form-actions">
-                  <button class="primary-button" id="saveTemplateButton" type="submit">Save template</button>
-                  <button class="secondary-button" id="newTemplateButton" type="button">New</button>
-                  <span class="service-message" id="templateMessage" role="status" aria-live="polite"></span>
-                </div>
-              </form>
-            </div>
-          </details>
         </section>
 
         <section class="overview" aria-labelledby="overviewTitle">
@@ -193,13 +165,7 @@
           <ol class="message-list" id="messageList" aria-label="Sent messages" hidden></ol>
 
           <div class="empty-state" id="emptyState" role="status" aria-live="polite">
-            <div class="empty-icon" aria-hidden="true">
-              <svg viewBox="0 0 48 48" fill="none">
-                <rect x="5" y="10" width="38" height="28" rx="6" />
-                <path d="m7 14 17 13 17-13" />
-                <path d="m17 24 5 5 9-11" />
-              </svg>
-            </div>
+            <div class="empty-icon" aria-hidden="true"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 14V10H4Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20H20Q20 20 20 20Q20 20 20 20V10Q20 10 20 10Q20 10 20 10H10V8H20Q20.825 8 21.413 8.587Q22 9.175 22 10V20Q22 20.825 21.413 21.413Q20.825 22 20 22H4Q3.175 22 2.588 21.413Q2 20.825 2 20V10Q2 9.175 2.588 8.587Q3.175 8 4 8H6V2H14V6H8V14ZM4 10V14V10Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20Q4 20 4 20Q4 20 4 20V10Q4 10 4 10Q4 10 4 10Z"/></svg></div>
             <h3 id="emptyTitle">Checking Gmail</h3>
             <p id="emptyDescription">Looking for messages and tracking status.</p>
           </div>

@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "Mail View",
+  "name": "Gmail Receipts",
   "version": "0.1.0",
   "description": "Track Gmail messages and view open status and alerts in a side panel.",
   "icons": {
@@ -18,7 +18,7 @@
     "service_worker": "background.js"
   },
   "action": {
-    "default_title": "Open Mail View",
+    "default_title": "Open Gmail Receipts",
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",

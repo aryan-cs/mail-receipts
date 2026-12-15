@@ -46,18 +46,6 @@ const elements = {
   svcUnopenedCount: document.getElementById('svcUnopenedCount'),
   serviceSearch: document.getElementById('serviceSearch'),
   serviceFilters: document.getElementById('serviceFilters'),
-  templatesPanel: document.getElementById('templatesPanel'),
-  templateList: document.getElementById('templateList'),
-  templateEmpty: document.getElementById('templateEmpty'),
-  templateForm: document.getElementById('templateForm'),
-  templateId: document.getElementById('templateId'),
-  templateName: document.getElementById('templateName'),
-  templateSubject: document.getElementById('templateSubject'),
-  templateBodyText: document.getElementById('templateBodyText'),
-  templateBodyHtml: document.getElementById('templateBodyHtml'),
-  saveTemplateButton: document.getElementById('saveTemplateButton'),
-  newTemplateButton: document.getElementById('newTemplateButton'),
-  templateMessage: document.getElementById('templateMessage'),
 };
 
 const state = {
@@ -72,7 +60,6 @@ const state = {
   serviceFilter: 'all',
   serviceSearchText: '',
   serviceDetails: {},
-  templates: [],
   settingsLoaded: false,
 };
 
@@ -673,117 +660,6 @@ async function updateSetting(key, value, toggle) {
   }
 }
 
-function setTemplateMessage(text, status = '') {
-  elements.templateMessage.textContent = text;
-  elements.templateMessage.dataset.state = status;
-}
-
-function resetTemplateForm() {
-  elements.templateId.value = '';
-  elements.templateName.value = '';
-  elements.templateSubject.value = '';
-  elements.templateBodyText.value = '';
-  elements.templateBodyHtml.value = '';
-}
-
-function renderTemplates() {
-  const fragment = document.createDocumentFragment();
-  for (const template of state.templates) {
-    const item = makeElement('li', 'template-card');
-    const header = makeElement('div', 'template-card-top');
-    header.append(makeElement('span', 'template-name', typeof template.name === 'string' ? template.name : 'Untitled'));
-    const actions = makeElement('div', 'template-actions');
-    const edit = makeElement('button', 'secondary-button', 'Edit');
-    edit.type = 'button';
-    edit.addEventListener('click', () => {
-      elements.templateId.value = typeof template.id === 'string' ? template.id : '';
-      elements.templateName.value = typeof template.name === 'string' ? template.name : '';
-      elements.templateSubject.value = typeof template.subject === 'string' ? template.subject : '';
-      elements.templateBodyText.value = typeof template.bodyText === 'string' ? template.bodyText : '';
-      elements.templateBodyHtml.value = typeof template.bodyHtml === 'string' ? template.bodyHtml : '';
-      elements.templatesPanel.open = true;
-      setTemplateMessage('');
-      elements.templateName.focus();
-    });
-    const del = makeElement('button', 'secondary-button template-delete', 'Delete');
-    del.type = 'button';
-    del.addEventListener('click', () => { void deleteTemplate(template, del); });
-    actions.append(edit, del);
-    header.append(actions);
-    item.append(header);
-    if (typeof template.subject === 'string' && template.subject.trim()) {
-      item.append(makeElement('p', 'template-subject', template.subject.trim()));
-    }
-    const preview = typeof template.bodyText === 'string' && template.bodyText.trim()
-      ? template.bodyText.trim()
-      : (typeof template.bodyHtml === 'string' && template.bodyHtml.trim() ? 'HTML body' : '');
-    if (preview) item.append(makeElement('p', 'template-preview', preview));
-    fragment.append(item);
-  }
-  elements.templateList.replaceChildren(fragment);
-  elements.templateEmpty.hidden = state.templates.length > 0;
-  elements.templateList.hidden = state.templates.length === 0;
-}
-
-async function loadTemplates() {
-  if (!serviceConfigured()) {
-    state.templates = [];
-    renderTemplates();
-    return;
-  }
-  try {
-    const data = await serviceRequest('SERVICE_GET_TEMPLATES');
-    state.templates = Array.isArray(data?.templates) ? data.templates : [];
-    renderTemplates();
-    setTemplateMessage('');
-  } catch (error) {
-    setTemplateMessage(error.message || 'Templates are unavailable.', 'error');
-  }
-}
-
-async function deleteTemplate(template, button) {
-  if (typeof template.id !== 'string' || !template.id) return;
-  button.disabled = true;
-  try {
-    await serviceRequest('SERVICE_DELETE_TEMPLATE', {id: template.id});
-    state.templates = state.templates.filter(t => t.id !== template.id);
-    if (elements.templateId.value === template.id) resetTemplateForm();
-    renderTemplates();
-    setTemplateMessage('Template deleted.');
-  } catch (error) {
-    button.disabled = false;
-    setTemplateMessage(error.message || 'Could not delete that template.', 'error');
-  }
-}
-
-async function saveTemplate(event) {
-  event.preventDefault();
-  const name = elements.templateName.value.trim();
-  if (!name) {
-    setTemplateMessage('Give the template a name.', 'error');
-    elements.templateName.focus();
-    return;
-  }
-  const template = {
-    name,
-    subject: elements.templateSubject.value.trim() || null,
-    bodyText: elements.templateBodyText.value || null,
-    bodyHtml: elements.templateBodyHtml.value.trim() || null,
-  };
-  if (elements.templateId.value) template.id = elements.templateId.value;
-  elements.saveTemplateButton.disabled = true;
-  try {
-    await serviceRequest('SERVICE_SAVE_TEMPLATE', {template});
-    resetTemplateForm();
-    await loadTemplates();
-    setTemplateMessage('Template saved.');
-  } catch (error) {
-    setTemplateMessage(error.message || 'Could not save that template.', 'error');
-  } finally {
-    elements.saveTemplateButton.disabled = false;
-  }
-}
-
 async function loadServiceRows() {
   const generation = ++state.serviceGeneration;
   const config = state.serviceConfig;
@@ -821,7 +697,6 @@ async function loadServiceRows() {
     renderServiceRows(state.serviceRows);
     elements.serviceDescription.textContent = 'Live opens and reminders from your tracking service.';
     void loadTrackingSettings();
-    void loadTemplates();
   } catch (error) {
     if (generation !== state.serviceGeneration) return;
     state.serviceRows = [];
@@ -847,7 +722,6 @@ async function loadServiceConfig() {
     updateDeliveryWarning(config);
     updateServiceTokenHint();
     void loadTrackingSettings();
-    void loadTemplates();
     if (config.serviceUrl) {
       await loadServiceRows();
     } else {
@@ -1019,13 +893,6 @@ for (const [key, toggle] of settingToggles) {
   if (toggle) toggle.addEventListener('change', () => { void updateSetting(key, toggle.checked, toggle); });
 }
 
-elements.templateForm.addEventListener('submit', saveTemplate);
-elements.newTemplateButton.addEventListener('click', () => {
-  resetTemplateForm();
-  setTemplateMessage('');
-  elements.templateName.focus();
-});
-
 if (globalThis.chrome?.runtime?.onMessage) {
   chrome.runtime.onMessage.addListener((message, sender) => {
     if (message?.type === 'SNAPSHOT_UPDATED' && sender?.tab?.id === state.activeTabId) {
@@ -1050,24 +917,6 @@ if (globalThis.chrome?.runtime?.onMessage) {
 document.addEventListener('visibilitychange', () => {
   if (!document.hidden) refreshAll();
 });
-
-// A Gmail surface (top-bar panel or compose Best Time/template actions) can
-// ask for a panel section. Honour it once, then clear it.
-if (chrome.storage?.local) {
-  chrome.storage.local.get(['mailViewPanelSection', 'mailViewPanelSectionAt']).then(stored => {
-    const section = stored.mailViewPanelSection;
-    const at = Number(stored.mailViewPanelSectionAt) || 0;
-    if (section && Date.now() - at < 30_000) {
-      if (section === 'templates' && elements.templatesPanel) {
-        elements.templatesPanel.open = true;
-        elements.templatesPanel.scrollIntoView({ block: 'start' });
-      }
-    }
-    if (section) {
-      chrome.storage.local.remove(['mailViewPanelSection', 'mailViewPanelSectionAt']).catch(() => {});
-    }
-  }).catch(() => {});
-}
 
 void refreshGmail();
 void loadServiceConfig();

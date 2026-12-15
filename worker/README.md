@@ -1,6 +1,6 @@
 # Mail Tracker Worker
 
-Cloudflare Workers Free, D1, a SQLite-backed Durable Object, and Resend provide the API, tracking pixel, link-click redirects, settings and templates storage, Best Time analytics, live WebSocket events, first-open email alert, and 24/48/72-hour unopened reminders. The Worker uses UTC. The pixel is returned without waiting for an email API call.
+Cloudflare Workers Free, D1, a SQLite-backed Durable Object, and Resend provide the API, tracking pixel, link-click redirects, settings storage, Best Time analytics, live WebSocket events, first-open email alert, and 24/48/72-hour unopened reminders. The Worker uses UTC. The pixel is returned without waiting for an email API call.
 
 Current free-tier terms: [Workers](https://developers.cloudflare.com/workers/platform/pricing/), [D1](https://developers.cloudflare.com/d1/platform/pricing/), [Durable Objects](https://developers.cloudflare.com/durable-objects/platform/pricing/), and [Resend](https://resend.com/pricing/). Resend documents the [account-address-only testing sender](https://resend.com/docs/knowledge-base/n8n-integration.md).
 
@@ -21,7 +21,7 @@ For local development, create a private `.dev.vars` file with `API_TOKEN`, `RESE
 
 Apply the steps in this order:
 
-1. Apply the remote D1 migrations first with `npm run migrate:remote`. This must include `0003_clicks_settings_templates.sql` (links, clicks, open_events, templates, settings tables) and `0004_auto_track.sql` (the `auto_track_enabled` setting, default on).
+1. Apply the remote D1 migrations first with `npm run migrate:remote`. This must include `0003_clicks_settings_templates.sql` (links, clicks, open_events, settings tables), `0004_auto_track.sql` (the `auto_track_enabled` setting, default on), and `0005_remove_templates.sql` (drops the templates table created by 0003).
 2. Deploy the Worker with `npm run deploy`.
 3. Reload the unpacked extension in Chrome on `chrome://extensions`.
 
@@ -41,14 +41,13 @@ All `/api` HTTP requests require `Authorization: Bearer <API_TOKEN>` except the 
 | `GET /r/:linkId` (no bearer token) | `302` redirect to the original URL; the click is recorded only at or after the message's send time |
 | `GET /p/:id.gif` | A transparent GIF; no bearer token |
 | `GET /api/settings` and `PUT /api/settings` | CamelCase settings: `globalTrackingEnabled`, `linkTrackingEnabled`, `autoTrackEnabled`, `reminder24Enabled`, `reminder48Enabled`, `reminder72Enabled` (all default true) |
-| `GET /api/templates`, `POST /api/templates`, `PUT /api/templates/:id`, `DELETE /api/templates/:id` | Template CRUD; creating a duplicate name returns 409 |
 | `GET /api/analytics/best-time?utcOffsetMinutes=<n>` | Best send-time suggestions with `source` set to `history` or `fallback` |
 | `GET /api/analytics/best-time-calendar?utcOffsetMinutes=<n>&date=<YYYY-MM-DD>` | One Monday-based week of hourly sent, scheduled, and open counts, plus suggestions and best weekday/hour combinations |
 | `GET /api/live` with WebSocket upgrade | Authenticated live events |
 
 The first successful send marker fixes the sent time and final metadata, and repeated markers preserve them. For a scheduled send, pass `scheduledAt`: `sent_at` is then set to that time (validated, at most 366 days ahead) instead of the current time, and idempotent retries never move it. Immediate sends keep the current time. Opens and clicks count only at or after `sent_at`: a pixel fetched before a scheduled send is ignored, and a click in that window still redirects with 302 but is not recorded. Each sent message gets reminder jobs only for the enabled reminders (24, 48, 72 hours), due at `sent_at` plus those hours, so a scheduled send is reminded from its scheduled time. The first recorded open cancels pending reminders and creates one first-open alert job. Resend requests use stable idempotency keys. Failed sends are retried by the minute cron, with a bounded backoff; a job becomes `failed` after 48 attempts. Neither an alert nor a reminder is recorded as sent until Resend returns an email ID. Resend keeps idempotency keys for 24 hours, so a job with an uncertain provider outcome stops automatic retries before that window ends and needs manual review.
 
-Settings (`autoTrackEnabled` arrives in migration 0004) and templates are stored in D1, so the Gmail surfaces and the side panel share one copy. Best Time endpoints bucket `open_events` into local weekday and hour using the caller's `utcOffsetMinutes`. History is reported only with at least 20 recorded opens and a top weekday/hour bucket of at least 2 opens; below that, both endpoints return clearly labelled fallback suggestions (next weekday 09:00 slots) that are never presented as historical. The calendar endpoint buckets messages by local date as well, counting a message as sent at or before now and as scheduled after now, and accepts a `date` parameter to choose the week.
+Settings (`autoTrackEnabled` arrives in migration 0004) are stored in D1, so the Gmail surfaces and the side panel share one copy. Best Time endpoints bucket `open_events` into local weekday and hour using the caller's `utcOffsetMinutes`. History is reported only with at least 20 recorded opens and a top weekday/hour bucket of at least 2 opens; below that, both endpoints return clearly labelled fallback suggestions (next weekday 09:00 slots) that are never presented as historical. The calendar endpoint buckets messages by local date as well, counting a message as sent at or before now and as scheduled after now, and accepts a `date` parameter to choose the week.
 
 Resend Free currently limits delivery to 3,000 emails per month and 100 per day. Cloudflare Workers Free also has request, CPU, D1, and Durable Object allowances. Check current provider limits before relying on it at higher volume. Some email clients block images or cache/proxy them, so an open can be missed or attributed to a proxy. A reminder that has already entered the Resend request can still arrive if the message is opened at nearly the same time. The public pixel URL is a bearer-like identifier: anyone who has it can trigger an open, so do not share it separately from the email.
 

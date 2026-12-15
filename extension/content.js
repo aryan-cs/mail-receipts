@@ -211,11 +211,23 @@
   }
 
   function getPageUrl(view) {
-    return `${window.location.origin}${window.location.pathname}${view === "sent" ? "#sent" : ""}`;
+    const suffix = view === "sent" ? "#sent" : view === "scheduled" ? "#scheduled" : "";
+    return `${window.location.origin}${window.location.pathname}${suffix}`;
+  }
+
+  function rowRecipient(row) {
+    const emails = [];
+    for (const element of row.querySelectorAll("[email]")) {
+      const value = cleanText(element.getAttribute("email"));
+      if (value && !emails.includes(value)) emails.push(value);
+    }
+    const yText = visibleText(row, [".yW"]) || "";
+    if (emails.length) return emails.join(" ") + (yText ? " " + yText : "");
+    return yText;
   }
 
   function buildSnapshot() {
-    const view = isSentView() ? "sent" : "other";
+    const view = isSentView() ? "sent" : isScheduledView() ? "scheduled" : "other";
     const snapshot = {
       type: "SNAPSHOT",
       url: getPageUrl(view),
@@ -224,8 +236,8 @@
       rows: []
     };
 
-    // Never inspect message rows outside Gmail's Sent view.
-    if (view !== "sent") return snapshot;
+    // Never inspect message rows outside Gmail's Sent/Scheduled views.
+    if (view !== "sent" && view !== "scheduled") return snapshot;
 
     const main = document.querySelector('[role="main"]');
     if (!main) return snapshot;
@@ -253,7 +265,7 @@
       return {
         key: getRowKey(row, index),
         subject: visibleText(row, [".bog", "[data-subject]"]) || null,
-        recipient: visibleText(row, [".yW", '[email]']) || null,
+        recipient: rowRecipient(row) || null,
         dateText: getDateText(row) || null,
         status: combineStatuses(statuses),
         sources,
@@ -276,17 +288,32 @@
     }
   }
 
+  function ownBadgesMissing() {
+    if (!isSentView() && !isScheduledView()) return false;
+    const main = document.querySelector('[role="main"]');
+    if (!main) return false;
+    for (const row of main.querySelectorAll("tr.zA")) {
+      if (!isVisible(row)) continue;
+      if (!row.querySelector(".mail-view-own-cell")) return true;
+    }
+    return false;
+  }
+
   function publishIfChanged() {
     stripOwnPixels();
     if (!isSentView() && !isScheduledView()) stripOwnBadges();
     ensureTopBarToggle();
     const snapshot = buildSnapshot();
     const fingerprint = JSON.stringify({
+      hash: routeHash(),
       url: snapshot.url,
       view: snapshot.view,
       rows: snapshot.rows
     });
-    if (fingerprint === lastPublishedFingerprint) return;
+    if (fingerprint === lastPublishedFingerprint) {
+      if (ownBadgesMissing()) void renderOwnBadges();
+      return;
+    }
     lastPublishedFingerprint = fingerprint;
     sendSnapshotUpdate(snapshot);
     void renderOwnBadges();
@@ -328,32 +355,33 @@
 
   // Own tracking service: Sent badges and detail timeline.
   const OWN_CACHE_MS = 30000;
-  const OWN_STYLES = `
-.mail-view-own-badge{font-family:inherit;font-size:11px;font-weight:600;line-height:1;padding:4px 10px;margin-right:8px;border-radius:9999px;border:1px solid transparent;cursor:pointer;vertical-align:middle;white-space:nowrap}
-.mail-view-own-badge[data-state="opened"]{background:#dcfce7;color:#166534}
-.mail-view-own-badge[data-state="clicked"]{background:#dbeafe;color:#1e40af}
-.mail-view-own-badge[data-state="unopened"]{background:#e2e8f0;color:#475569;border-color:#cbd5e1}
-.mail-view-own-badge[data-state="untracked"]{background:#f8fafc;color:#94a3b8;border-color:#cbd5e1;border-style:dashed}
-.mail-view-own-badge[data-state="tracked"]{background:#dcfce7;color:#166534}
+  const OWN_STYLES = `.mail-view-own-badge{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);font-family:inherit;font-size:11px;font-weight:600;line-height:1.2;padding:5px 12px;margin-right:8px;border-radius:999px;border:none;cursor:pointer;vertical-align:middle;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-own-badge:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
+.mail-view-own-badge[data-state="opened"]{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}
+.mail-view-own-badge[data-state="clicked"]{background:var(--mv-primary);color:var(--mv-on-primary)}
+.mail-view-own-badge[data-state="unopened"]{background:var(--mv-surface);color:var(--mv-on-dim)}
+.mail-view-own-badge[data-state="untracked"]{background:var(--mv-surface);color:var(--mv-on-mute)}
+.mail-view-own-badge[data-state="tracked"]{background:var(--mv-primary);color:var(--mv-on-primary)}
 .mail-view-own-cell{white-space:nowrap;padding:6px 4px;vertical-align:middle}
 .mail-view-own-cell .mail-view-own-badge{margin-right:0}
-.mail-view-own-overlay{position:fixed;inset:0;z-index:9999;background:rgba(15,23,42,.45);display:flex;align-items:center;justify-content:center;font-family:inherit}
-.mail-view-own-panel{background:#fff;color:#0f172a;width:90%;max-width:560px;max-height:80vh;overflow:auto;border-radius:16px;box-shadow:0 20px 50px rgba(15,23,42,.25)}
-.mail-view-own-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px;border-bottom:1px solid #e2e8f0}
+.mail-view-own-overlay{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif}
+.mail-view-own-panel{background:var(--mv-bg);color:var(--mv-on);width:90%;max-width:560px;max-height:80vh;overflow:auto;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55)}
+.mail-view-own-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 12px}
 .mail-view-own-title{margin:0;font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
-.mail-view-own-close{flex:0 0 auto;width:30px;height:30px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;color:#475569;font-size:15px;cursor:pointer;line-height:1}
-.mail-view-own-body{padding:16px 24px 22px;font-size:13px}
-.mail-view-own-stats{display:flex;flex-wrap:wrap;gap:6px 14px;color:#475569;font-weight:600}
-.mail-view-own-heading{margin:16px 0 6px;font-size:11px;font-weight:700;letter-spacing:.03em;color:#64748b;text-transform:uppercase}
+.mail-view-own-close{flex:0 0 auto;width:40px;height:40px;border:none;border-radius:50%;background:var(--mv-surface);color:var(--mv-on);font-size:15px;cursor:pointer;line-height:1;transition:background-color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-own-close:hover{background:var(--mv-surface-2)}
+.mail-view-own-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
+.mail-view-own-body{padding:8px 24px 24px;font-size:13px}
+.mail-view-own-stats{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mv-on-dim);font-weight:600}
+.mail-view-own-heading{margin:16px 0 6px;font-size:11px;font-weight:700;letter-spacing:.03em;color:var(--mv-on-mute);text-transform:uppercase}
 .mail-view-own-links{margin:0;padding:0;list-style:none;display:grid;gap:5px}
-.mail-view-own-link-url{display:block;color:#2563eb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mail-view-own-link-count{color:#94a3b8;font-size:11px}
+.mail-view-own-link-url{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-view-own-link-count{color:var(--mv-on-mute);font-size:11px}
 .mail-view-own-timeline{margin:0;padding-left:18px;display:grid;gap:6px}
-.mail-view-own-time{margin-left:8px;color:#94a3b8}
-.mail-view-own-eventurl{display:block;color:#2563eb;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
-.mail-view-own-empty{color:#64748b;margin:0}
-@media (prefers-color-scheme:dark){.mail-view-own-panel{background:#1e293b;color:#f1f5f9}.mail-view-own-head{border-bottom-color:#334155}.mail-view-own-close{background:#0f172a;color:#cbd5e1;border-color:#334155}.mail-view-own-stats{color:#cbd5e1}}
-`;
+.mail-view-own-time{margin-left:8px;color:var(--mv-on-mute)}
+.mail-view-own-eventurl{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.mail-view-own-empty{color:var(--mv-on-dim);margin:0}
+@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}`;
 
   let ownRows = [];
   let ownFetchedAt = 0;
@@ -386,20 +414,23 @@
     if (!needle) return null;
     const tokens = ownEmailTokens(recipient);
     const recipientText = String(recipient || "").toLowerCase();
+    if (!tokens.size && !recipientText.trim()) return null;
     let best = null;
     let bestScore = -1;
     let bestStamp = -1;
     for (const record of ownRows) {
       if (!record || typeof record !== "object") continue;
       if (normalizeOwnSubject(record.subject) !== needle) continue;
-      let score = 1;
       const recipients = Array.isArray(record.recipients) ? record.recipients : [];
+      let score = 0;
       for (const item of recipients) {
+        if (typeof item !== "string" || !item.trim()) continue;
         const itemTokens = ownEmailTokens(item);
         if (tokens.size && [...itemTokens].some(token => tokens.has(token))) score = Math.max(score, 3);
-        else if (recipientText && typeof item === "string" && item.trim() &&
-          recipientText.includes(item.trim().toLowerCase())) score = Math.max(score, 2);
+        else if (recipientText && recipientText.includes(item.trim().toLowerCase())) score = Math.max(score, 2);
       }
+      // Subject alone never matches. Recipient evidence is required.
+      if (!score) continue;
       const stamp = Date.parse(record.sentAt || record.createdAt || "") || 0;
       if (score > bestScore || (score === bestScore && stamp > bestStamp)) {
         best = record;
@@ -556,7 +587,7 @@
       renderOwnDetail(body, response.data);
     } catch (_) {
       if (ownModal === overlay) {
-        body.replaceChildren(ownEl("p", "mail-view-own-empty", "Tracking details are unavailable right now. Check your service connection in the Mail View panel."));
+        body.replaceChildren(ownEl("p", "mail-view-own-empty", "Tracking details are unavailable right now. Check your service connection in the Mail Receipts panel."));
       }
     }
   }
@@ -572,7 +603,7 @@
     for (const row of main.querySelectorAll("tr.zA")) {
       if (!isVisible(row)) continue;
       const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
-      const recipient = visibleText(row, [".yW", "[email]"]) || "";
+      const recipient = rowRecipient(row) || "";
       let record = matchOwnRecord(subject, recipient);
       // Eligibility by page: Sent matches only records already sent; Scheduled only future-dated.
       if (record) {
@@ -604,7 +635,7 @@
         });
       } else {
         badgeEl = document.createElement("span");
-        badgeEl.title = "No Mail View tracking record for this message";
+        badgeEl.title = "No Mail Receipts tracking record for this message";
       }
       badgeEl.className = "mail-view-own-badge";
       badgeEl.dataset.state = badgeInfo.state;
@@ -627,58 +658,57 @@
   });
 
 
-  // Gmail top-bar Mail View toggle and anchored panel.
+  // Gmail top-bar Mail Receipts toggle and anchored panel.
   // Visual tokens reimplemented from measured reference values (272px panel,
   // 16px radius, 36px top-bar button, 40x22 switch). Identity, icon, data and
-  // transports are Mail View's own (SERVICE_* messages over serviceConfig).
+  // transports are the extension's own (SERVICE_* messages over serviceConfig).
 
-  const TOPBAR_STYLES = `
-#mail-view-global-toggle{display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;border-radius:50%;cursor:pointer;margin:0 4px;position:relative;flex-shrink:0;background:transparent;border:none;padding:0;font-family:inherit}
-#mail-view-global-toggle:hover{background:#f1f3f4}
-.mail-view-top-logo{width:22px;height:22px;border-radius:4px;display:block;object-fit:contain}
-.mail-view-top-fallback{width:22px;height:22px;border-radius:5px;background:#0f172a;color:#fff;display:none;align-items:center;justify-content:center;font-size:9px;font-weight:700;letter-spacing:.02em}
-.mail-view-top-dot{position:absolute;bottom:4px;right:4px;width:8px;height:8px;border-radius:50%;background:#f59e0b;border:1.5px solid #fff;transition:background .2s ease}
-.mail-view-top-panel{position:fixed;width:272px;max-width:calc(100vw - 16px);background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 8px 32px rgba(15,23,42,.13),0 2px 8px rgba(15,23,42,.07);z-index:2147483647;overflow:hidden;font-family:'Google Sans',Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif;animation:mail-view-top-in .15s ease-out}
+  const TOPBAR_STYLES = `#mail-view-global-toggle{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);display:inline-flex;align-items:center;justify-content:center;width:40px;height:40px;border-radius:50%;cursor:pointer;margin:0 4px;position:relative;flex-shrink:0;background:var(--mv-surface);border:none;padding:0;font-family:inherit;color:var(--mv-on);transition:background-color 200ms cubic-bezier(.2,0,0,1)}
+#mail-view-global-toggle:hover{background:var(--mv-surface-2)}
+#mail-view-global-toggle:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-surface-low),0 0 0 4px var(--mv-halo)}
+.mail-view-top-logo{width:22px;height:22px;display:inline-flex;align-items:center;justify-content:center;color:var(--mv-on)}
+.mail-view-top-dot{position:absolute;bottom:5px;right:5px;width:8px;height:8px;border-radius:50%;background:var(--mv-primary);box-shadow:0 0 0 2px var(--mv-surface);transition:background-color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-top-panel{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);position:fixed;width:272px;max-width:calc(100vw - 16px);background:var(--mv-bg);color:var(--mv-on);border:none;border-radius:28px;box-shadow:0 24px 48px rgba(0,0,0,.5),0 4px 12px rgba(0,0,0,.4);z-index:2147483647;overflow:hidden;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif;animation:mail-view-top-in 200ms cubic-bezier(.2,0,0,1)}
 @keyframes mail-view-top-in{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:none}}
-.mail-view-top-head{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 12px;border-bottom:1px solid #f1f5f9}
+.mail-view-top-head{display:flex;align-items:center;justify-content:space-between;padding:16px 16px 10px}
 .mail-view-top-brand{display:flex;align-items:center;gap:9px;min-width:0}
-.mail-view-top-logo28{width:28px;height:28px;object-fit:contain;flex-shrink:0;display:block}
-.mail-view-top-fallback28{width:28px;height:28px;border-radius:6px;background:#0f172a;color:#fff;display:none;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0}
-.mail-view-top-name{font-size:13px;font-weight:700;color:#0f172a;line-height:1.2}
-.mail-view-top-close{background:none;border:none;cursor:pointer;color:#94a3b8;display:flex;align-items:center;justify-content:center;padding:5px;border-radius:6px;flex-shrink:0;font-family:inherit}
-.mail-view-top-close:hover{background:#f8fafc;color:#475569}
-.mail-view-top-stats{display:flex;padding:12px 16px;gap:8px;border-bottom:1px solid #f1f5f9}
-.mail-view-top-card{flex:1;display:flex;flex-direction:column;align-items:center;background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 8px 8px;gap:3px;text-align:center}
-.mail-view-top-card-rate{background:#f0fdf4;border-color:#bbf7d0}
-.mail-view-top-card-icon{display:flex;color:#64748b}
-.mail-view-top-card-rate .mail-view-top-card-icon{color:#22c55e}
-.mail-view-top-card-value{font-size:18px;font-weight:700;color:#0f172a;line-height:1}
-.mail-view-top-card-rate .mail-view-top-card-value{color:#166534}
-.mail-view-top-card-label{font-size:10px;color:#94a3b8;font-weight:500;line-height:1.3}
-.mail-view-top-card-rate .mail-view-top-card-label{color:#4ade80}
-.mail-view-top-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid #f1f5f9}
-.mail-view-top-toggle-title{font-size:13px;font-weight:600;color:#0f172a}
-.mail-view-top-toggle-sub{font-size:11px;color:#94a3b8;margin-top:1px}
-.mail-view-top-toggle-sub[data-on="true"]{color:#22c55e}
+.mail-view-top-logo28{width:40px;height:40px;border-radius:50%;background:var(--mv-surface);color:var(--mv-on);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
+.mail-view-top-name{font-size:13px;font-weight:700;color:var(--mv-on);line-height:1.2}
+.mail-view-top-close{width:40px;height:40px;background:var(--mv-surface);border:none;cursor:pointer;color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%;flex-shrink:0;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-top-close:hover{background:var(--mv-surface-2);color:var(--mv-on)}
+.mail-view-top-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
+.mail-view-top-stats{display:flex;padding:10px 16px 12px;gap:8px}
+.mail-view-top-card{flex:1;display:flex;flex-direction:column;align-items:center;background:var(--mv-surface);border:none;border-radius:28px;padding:12px 8px 10px;gap:4px;text-align:center}
+.mail-view-top-card-icon{display:flex;color:var(--mv-on-dim)}
+.mail-view-top-card-rate .mail-view-top-card-icon{color:var(--mv-on)}
+.mail-view-top-card-value{font-size:18px;font-weight:700;color:var(--mv-on);line-height:1}
+.mail-view-top-card-label{font-size:10px;color:var(--mv-on-mute);font-weight:500;line-height:1.3}
+.mail-view-top-card-rate .mail-view-top-card-label{color:var(--mv-on-dim)}
+.mail-view-top-toggle-row{display:flex;align-items:center;justify-content:space-between;padding:12px 16px}
+.mail-view-top-toggle-title{font-size:13px;font-weight:600;color:var(--mv-on)}
+.mail-view-top-toggle-sub{font-size:11px;color:var(--mv-on-mute);margin-top:1px}
+.mail-view-top-toggle-sub[data-on="true"]{color:var(--mv-on)}
 .mail-view-top-switch{position:relative;display:inline-block;width:40px;height:22px;cursor:pointer;flex-shrink:0}
 .mail-view-top-switch input{opacity:0;width:0;height:0;position:absolute}
-.mail-view-top-slider{position:absolute;top:0;left:0;right:0;bottom:0;background:#cbd5e1;border-radius:22px;transition:background-color .2s ease}
-.mail-view-top-sliderknob{position:absolute;height:18px;width:18px;left:2px;bottom:2px;background:#fff;border-radius:50%;transition:transform .2s ease;box-shadow:0 1px 3px rgba(0,0,0,.15)}
-.mail-view-top-switch[data-on="true"] .mail-view-top-slider{background:#22c55e}
-.mail-view-top-switch[data-on="true"] .mail-view-top-sliderknob{transform:translateX(18px)}
+.mail-view-top-switch:focus-within{outline:none}
+.mail-view-top-slider{position:absolute;top:0;left:0;right:0;bottom:0;background:var(--mv-track-off);border-radius:999px;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-top-switch:focus-within .mail-view-top-slider{box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
+.mail-view-top-sliderknob{position:absolute;height:18px;width:18px;left:2px;bottom:2px;background:var(--mv-surface-low);border-radius:50%;transition:transform 200ms cubic-bezier(.2,0,0,1),background-color 200ms cubic-bezier(.2,0,0,1);box-shadow:0 1px 3px rgba(0,0,0,.4)}
+.mail-view-top-switch[data-on="true"] .mail-view-top-slider{background:var(--mv-primary)}
+.mail-view-top-switch[data-on="true"] .mail-view-top-sliderknob{transform:translateX(18px);background:var(--mv-on-primary)}
 .mail-view-top-switch[data-disabled="true"]{opacity:.55;cursor:default}
-.mail-view-top-links{padding:6px 8px}
-.mail-view-top-link{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;padding:9px 10px;border:none;border-radius:8px;background:transparent;color:#334155;font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;text-align:left}
-.mail-view-top-link:hover{background:#f8fafc}
+.mail-view-top-links{padding:6px 8px 10px}
+.mail-view-top-link{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;box-sizing:border-box;min-height:40px;padding:9px 12px;border:none;border-radius:999px;background:transparent;color:var(--mv-on-dim);font-size:13px;font-weight:500;cursor:pointer;font-family:inherit;text-align:left;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-top-link:hover{background:var(--mv-surface);color:var(--mv-on)}
+.mail-view-top-link:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
 .mail-view-top-link-left{display:flex;align-items:center;gap:9px}
-.mail-view-top-link-ext{color:#cbd5e1;display:flex}
-.mail-view-top-status{display:none;padding:8px 16px;font-size:11px;line-height:1.4;color:#b3261e;background:#fef2f2;border-bottom:1px solid #fee2e2}
+.mail-view-top-link-ext{color:var(--mv-on-mute);display:flex}
+.mail-view-top-status{display:none;margin:0 16px 10px;padding:10px 14px;border-radius:28px;font-size:11px;line-height:1.4;color:var(--mv-on-error-container);background:var(--mv-error-container)}
 .mail-view-top-status[data-show="true"]{display:block}
-.mail-view-top-foot{padding:10px 16px;border-top:1px solid #f1f5f9;display:flex;align-items:center;justify-content:space-between}
-.mail-view-top-foot-name{font-size:11px;color:#94a3b8}
-.mail-view-top-foot-ver{font-size:10px;color:#cbd5e1}
-@media (prefers-color-scheme:dark){.mail-view-top-panel{background:#fff}}
-`;
+.mail-view-top-foot{padding:10px 16px 14px;display:flex;align-items:center;justify-content:space-between}
+.mail-view-top-foot-name{font-size:11px;color:var(--mv-on-mute)}
+.mail-view-top-foot-ver{font-size:10px;color:var(--mv-on-mute)}
+@media (prefers-color-scheme: dark){.mail-view-top-panel,#mail-view-global-toggle{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}`;
 
   let topSettings = null;
   let topSettingsLoaded = false;
@@ -693,13 +723,16 @@
       mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"/><polyline points="22,6 12,13 2,6"/>',
       eye: '<path d="M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/>',
       grid: '<rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/>',
-      file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/>',
       external: '<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><polyline points="15 3 21 3 21 9"/><line x1="10" y1="14" x2="21" y2="3"/>',
       x: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>'
     };
     const span = document.createElement("span");
     span.setAttribute("aria-hidden", "true");
     span.style.display = "inline-flex";
+    if (name === "mailbox") {
+      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + MAILBOX_PATH + '"/></svg>';
+      return span;
+    }
     span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (pathsTop[name] || "") + "</svg>";
     return span;
   }
@@ -716,28 +749,23 @@
     try { return chrome.runtime.getURL("icons/icon48.png"); } catch (_) { return ""; }
   }
 
+  const MAILBOX_PATH = "M6 14V10H4Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20H20Q20 20 20 20Q20 20 20 20V10Q20 10 20 10Q20 10 20 10H10V8H20Q20.825 8 21.413 8.587Q22 9.175 22 10V20Q22 20.825 21.413 21.413Q20.825 22 20 22H4Q3.175 22 2.588 21.413Q2 20.825 2 20V10Q2 9.175 2.588 8.587Q3.175 8 4 8H6V2H14V6H8V14ZM4 10V14V10Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20Q4 20 4 20Q4 20 4 20V10Q4 10 4 10Q4 10 4 10Z";
+
   function makeTopLogo(sizeClass) {
-    const wrap = ownEl("span");
+    const big = sizeClass === "mail-view-top-logo28";
+    const wrap = ownEl("span", sizeClass);
     wrap.style.display = "inline-flex";
+    wrap.style.alignItems = "center";
+    wrap.style.justifyContent = "center";
     wrap.style.flexShrink = "0";
-    const img = document.createElement("img");
-    img.className = sizeClass;
-    img.alt = "";
-    const fallback = ownEl("span", sizeClass === "mail-view-top-logo28" ? "mail-view-top-fallback28" : "mail-view-top-fallback", "MV");
-    img.addEventListener("error", () => {
-      img.style.display = "none";
-      fallback.style.display = "inline-flex";
-    });
-    const url = topLogoUrl();
-    if (url) img.src = url;
-    else { img.style.display = "none"; fallback.style.display = "inline-flex"; }
-    wrap.append(img, fallback);
+    const px = big ? 28 : 22;
+    wrap.innerHTML = '<svg width="' + px + '" height="' + px + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + MAILBOX_PATH + '"/></svg>';
     return wrap;
   }
 
   function topDotColor() {
-    if (!topSettingsLoaded || !topSettings) return "#f59e0b";
-    return topSettings.globalTrackingEnabled ? "#22c55e" : "#94a3b8";
+    if (!topSettingsLoaded || !topSettings) return "var(--mv-error)";
+    return topSettings.globalTrackingEnabled ? "var(--mv-primary)" : "var(--mv-on-mute)";
   }
 
   function paintTopButton() {
@@ -745,8 +773,8 @@
     const dot = topButtonEl.querySelector(".mail-view-top-dot");
     if (dot) dot.style.background = topDotColor();
     topButtonEl.title = !topSettingsLoaded
-      ? "Mail View (connecting...)"
-      : topSettings.globalTrackingEnabled ? "Mail View - tracking on" : "Mail View - tracking off";
+      ? "Mail Receipts (connecting...)"
+      : topSettings.globalTrackingEnabled ? "Mail Receipts - tracking on" : "Mail Receipts - tracking off";
   }
 
   function paintTopPanelToggle() {
@@ -796,9 +824,9 @@
       if (topPanelRefs) {
         topPanelRefs.toggleInput.disabled = true;
         topPanelRefs.switch.dataset.disabled = "true";
-        topPanelRefs.sub.textContent = "Connect Mail View in the side panel";
+        topPanelRefs.sub.textContent = "Connect Mail Receipts in the side panel";
         topPanelRefs.sub.dataset.on = "false";
-        topPanelStatus("Could not reach the Mail View service. Open the side panel to connect it, then reopen this menu.");
+        topPanelStatus("Could not reach the Mail Receipts service. Open the side panel to connect it, then reopen this menu.");
       }
       return false;
     }
@@ -846,15 +874,15 @@
     }
   }
 
-  async function openPanelFromTop(section) {
+  async function openPanelFromTop() {
     topPanelStatus("");
     try {
-      const response = await chrome.runtime.sendMessage({ type: "SERVICE_OPEN_PANEL", section });
+      const response = await chrome.runtime.sendMessage({ type: "SERVICE_OPEN_PANEL" });
       if (!response?.ok) throw new Error(response?.error || "Could not open the side panel.");
       closeTopPanel();
       return true;
     } catch (error) {
-      topPanelStatus((error?.message || "Could not open the side panel.") + " Use the Mail View toolbar icon to open it.");
+      topPanelStatus((error?.message || "Could not open the side panel.") + " Use the Mail Receipts toolbar icon to open it.");
       return false;
     }
   }
@@ -875,12 +903,12 @@
     const brand = ownEl("div", "mail-view-top-brand");
     brand.append(makeTopLogo("mail-view-top-logo28"));
     const nameBox = ownEl("div");
-    nameBox.append(ownEl("div", "mail-view-top-name", "Mail View"));
+    nameBox.append(ownEl("div", "mail-view-top-name", "Mail Receipts"));
     brand.append(nameBox);
     const closeBtn = ownEl("button", "mail-view-top-close");
     closeBtn.type = "button";
     closeBtn.title = "Close";
-    closeBtn.setAttribute("aria-label", "Close Mail View menu");
+    closeBtn.setAttribute("aria-label", "Close Mail Receipts menu");
     closeBtn.append(topSvg("x", 15));
     closeBtn.addEventListener("click", event => { event.stopPropagation(); closeTopPanel(); });
     head.append(brand, closeBtn);
@@ -888,13 +916,13 @@
     const statsRow = ownEl("div", "mail-view-top-stats");
     const trackedCard = ownEl("div", "mail-view-top-card");
     const trackedIcon = ownEl("div", "mail-view-top-card-icon");
-    trackedIcon.append(topSvg("mail", 14));
+    trackedIcon.append(topSvg("mailbox", 18));
     const trackedValue = ownEl("div", "mail-view-top-card-value", "-");
     const trackedLabel = ownEl("div", "mail-view-top-card-label", "Emails Tracked");
     trackedCard.append(trackedIcon, trackedValue, trackedLabel);
     const rateCard = ownEl("div", "mail-view-top-card mail-view-top-card-rate");
     const rateIcon = ownEl("div", "mail-view-top-card-icon");
-    rateIcon.append(topSvg("eye", 14));
+    rateIcon.append(topSvg("eye", 18));
     const rateValue = ownEl("div", "mail-view-top-card-value", "-");
     const rateLabel = ownEl("div", "mail-view-top-card-label", "Opening Rate");
     rateCard.append(rateIcon, rateValue, rateLabel);
@@ -913,6 +941,7 @@
     toggleInput.type = "checkbox";
     toggleInput.checked = Boolean(topSettings?.globalTrackingEnabled);
     toggleInput.setAttribute("aria-label", "Email Tracking");
+    toggleInput.setAttribute("role", "switch");
     const slider = ownEl("span", "mail-view-top-slider");
     slider.append(ownEl("span", "mail-view-top-sliderknob"));
     switchLabel.append(toggleInput, slider);
@@ -962,31 +991,18 @@
     dashboardBtn.type = "button";
     const dashLeft = ownEl("span", "mail-view-top-link-left");
     const dashIcon = ownEl("span");
-    dashIcon.style.color = "#6366f1";
+    dashIcon.style.color = "var(--mv-on-dim)";
     dashIcon.style.display = "flex";
-    dashIcon.append(topSvg("grid", 15));
+    dashIcon.append(topSvg("grid", 18));
     dashLeft.append(dashIcon, ownEl("span", "", "Open Dashboard"));
     const dashExt = ownEl("span", "mail-view-top-link-ext");
     dashExt.append(topSvg("external", 11));
     dashboardBtn.append(dashLeft, dashExt);
-    dashboardBtn.addEventListener("click", event => { event.stopPropagation(); void openPanelFromTop("dashboard"); });
-
-    const templatesBtn = ownEl("button", "mail-view-top-link");
-    templatesBtn.type = "button";
-    const tplLeft = ownEl("span", "mail-view-top-link-left");
-    const tplIcon = ownEl("span");
-    tplIcon.style.color = "#f59e0b";
-    tplIcon.style.display = "flex";
-    tplIcon.append(topSvg("file", 15));
-    tplLeft.append(tplIcon, ownEl("span", "", "Templates"));
-    const tplExt = ownEl("span", "mail-view-top-link-ext");
-    tplExt.append(topSvg("external", 11));
-    templatesBtn.append(tplLeft, tplExt);
-    templatesBtn.addEventListener("click", event => { event.stopPropagation(); void openPanelFromTop("templates"); });
-    links.append(dashboardBtn, templatesBtn);
+    dashboardBtn.addEventListener("click", event => { event.stopPropagation(); void openPanelFromTop(); });
+    links.append(dashboardBtn);
 
     const foot = ownEl("div", "mail-view-top-foot");
-    foot.append(ownEl("span", "mail-view-top-foot-name", "Mail View"));
+    foot.append(ownEl("span", "mail-view-top-foot-name", "Mail Receipts"));
     let version = "";
     try { version = chrome.runtime.getManifest?.().version || ""; } catch (_) { version = ""; }
     foot.append(ownEl("span", "mail-view-top-foot-ver", version ? "v" + version : ""));
@@ -1023,9 +1039,8 @@
   function findTopBarSlot() {
     const anchorSelectors = [
       '[aria-label*="Google Account" i]',
-      '[aria-label*="account" i]',
-      'img[alt*="Google Account" i]',
-      '[data-email]'
+      '[data-email]',
+      'img[alt*="Google Account" i]'
     ];
     const anchors = [];
     for (const selector of anchorSelectors) {
@@ -1034,43 +1049,38 @@
       }
     }
     for (const anchor of anchors) {
+      const anchorLabel = [anchor.getAttribute("aria-label"), anchor.getAttribute("data-email"), anchor.getAttribute("alt")]
+        .filter(Boolean).join(" ");
+      const isAccount = /google account/i.test(anchorLabel) || /@/.test(anchorLabel);
+      if (!isAccount) continue;
       let child = anchor;
       let node = anchor.parentElement;
       let depth = 0;
       while (node && depth < 7) {
         depth += 1;
         const rect = node.getBoundingClientRect();
-        if (rect.top < 140 && node.children.length >= 2) {
+        if (rect.top < 140 && node.children.length >= 2 && rect.width > 80) {
           let display = "";
           try { display = getComputedStyle(node).display; } catch (_) { display = ""; }
-          const flexLike = display === "flex" || display === "inline-flex" || display === "grid";
-          if (flexLike || node.children.length >= 3) {
-            return { container: node, before: child };
+          const flexLike = display === "flex" || display === "inline-flex";
+          const interactiveAncestor = node.closest('button, a, [role="button"], [role="menu"], [role="menuitem"], [role="dialog"]');
+          const selfInteractive = node.matches && node.matches('button, a, [role="button"], [role="menuitem"]');
+          if (flexLike && !interactiveAncestor && !selfInteractive) {
+            const labels = new Set();
+            for (const el of node.querySelectorAll('button, [role="button"], a, [aria-label]')) {
+              const label = [el.getAttribute("aria-label"), el.getAttribute("data-tooltip"), el.title, el.innerText, el.textContent]
+                .filter(Boolean).join(" ").toLowerCase();
+              for (const marker of ["google account", "google apps", "help", "settings", "support", "chat", "calendar", "drive", "meet"]) {
+                if (label.includes(marker)) labels.add(marker);
+              }
+            }
+            if (labels.size >= 2) {
+              return { container: node, before: child };
+            }
           }
         }
         child = node;
         node = node.parentElement;
-      }
-    }
-    const headers = Array.from(document.querySelectorAll('header, [role="banner"]')).filter(isVisible);
-    for (const header of headers) {
-      const descendants = Array.from(header.querySelectorAll("div, span")).filter(element => {
-        if (!isVisible(element) || element.children.length < 2) return false;
-        const rect = element.getBoundingClientRect();
-        if (rect.top >= 140) return false;
-        let display = "";
-        try { display = getComputedStyle(element).display; } catch (_) { display = ""; }
-        return display === "flex" || display === "inline-flex";
-      });
-      descendants.sort((a, b) => {
-        const ar = a.getBoundingClientRect();
-        const br = b.getBoundingClientRect();
-        return (br.right - br.left) * (br.bottom - br.top) - (ar.right - ar.left) * (ar.bottom - ar.top);
-      });
-      const best = descendants[descendants.length - 1] || descendants[0];
-      if (best) {
-        const before = best.children[1] || best.children[0] || null;
-        if (before) return { container: best, before };
       }
     }
     return null;
@@ -1088,7 +1098,7 @@
     const button = document.createElement("button");
     button.type = "button";
     button.id = "mail-view-global-toggle";
-    button.setAttribute("aria-label", "Mail View");
+    button.setAttribute("aria-label", "Mail Receipts");
     button.append(makeTopLogo("mail-view-top-logo"));
     button.append(ownEl("span", "mail-view-top-dot"));
     button.addEventListener("click", event => {

@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="1 1 22 22"><!-- Material Symbols Outlined: markunread_mailbox (opsz 24, wght 400, FILL 0). Copyright Google LLC, Apache License 2.0. Source: fonts.google.com/icons (Material Symbols). Packaged locally for Mail View. Transparent background, glyph fills the frame. Segmented Gmail-style pieces with the same fold approach as the Gmail icon (colours sampled from a Gmail icon screenshot supplied by the user): red left wall, top-left corner and bottom bar as one piece; pink-to-red flag bar; pole piece below the flag; red-to-yellow top bar of the mailbox body; green-to-blue right wall. Every seam lies on a glyph edge line: pole left edge, flag bottom edge through its inner corner, top bar left edge, top bar bottom edge at the inner corner, and the right wall inner edge at the bottom arc. The glyph is the Material Symbols mailbox, not the Gmail M logo. -->
+<defs>
+<clipPath id="g"><path d="M6 14V10H4Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20H20Q20 20 20 20Q20 20 20 20V10Q20 10 20 10Q20 10 20 10H10V8H20Q20.825 8 21.413 8.587Q22 9.175 22 10V20Q22 20.825 21.413 21.413Q20.825 22 20 22H4Q3.175 22 2.588 21.413Q2 20.825 2 20V10Q2 9.175 2.588 8.587Q3.175 8 4 8H6V2H14V6H8V14ZM4 10V14V10Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20Q4 20 4 20Q4 20 4 20V10Q4 10 4 10Q4 10 4 10Z"/></clipPath>
+<linearGradient id="left" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="22">
+<stop offset="0" stop-color="#fd5049"/><stop offset="1" stop-color="#fc413d"/>
+</linearGradient>
+<linearGradient id="flag" gradientUnits="userSpaceOnUse" x1="0" y1="2" x2="0" y2="6">
+<stop offset="0" stop-color="#ff63a0"/><stop offset="0.5" stop-color="#fe567a"/><stop offset="1" stop-color="#fc4548"/>
+</linearGradient>
+<linearGradient id="pole" gradientUnits="userSpaceOnUse" x1="0" y1="6" x2="0" y2="14">
+<stop offset="0" stop-color="#fe567a"/><stop offset="0.5" stop-color="#fc4548"/><stop offset="1" stop-color="#fc413d"/>
+</linearGradient>
+<linearGradient id="topbar" gradientUnits="userSpaceOnUse" x1="10" y1="0" x2="22" y2="0">
+<stop offset="0" stop-color="#fc413d"/><stop offset="0.3" stop-color="#fc5f2e"/><stop offset="0.55" stop-color="#fd881d"/><stop offset="0.8" stop-color="#feb00c"/><stop offset="1" stop-color="#ffd70c"/>
+</linearGradient>
+<linearGradient id="right" gradientUnits="userSpaceOnUse" x1="0" y1="10" x2="0" y2="22">
+<stop offset="0" stop-color="#20c062"/><stop offset="0.3" stop-color="#08b484"/><stop offset="0.55" stop-color="#09a5c5"/><stop offset="0.8" stop-color="#3493f6"/><stop offset="1" stop-color="#3388ff"/>
+</linearGradient>
+</defs>
+<g clip-path="url(#g)">
+<polygon points="0,0 6,0 6,20 20,20 20,24 0,24" fill="url(#left)"/>
+<polygon points="6,0 24,0 24,6 6,6" fill="url(#flag)"/>
+<polygon points="6,6 10,6 10,20 6,20" fill="url(#pole)"/>
+<polygon points="10,6 24,6 24,10 10,10" fill="url(#topbar)"/>
+<polygon points="10,10 24,10 24,24 20,24 20,20 10,20" fill="url(#right)"/>
+</g>
+</svg>

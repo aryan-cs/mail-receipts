@@ -42,14 +42,6 @@ function readable(row) {
   };
 }
 
-function readableTemplate(row) {
-  return {
-    id: row.id, name: row.name, subject: row.subject,
-    bodyHtml: row.body_html, bodyText: row.body_text,
-    createdAt: row.created_at, updatedAt: row.updated_at
-  };
-}
-
 const SETTING_KEYS = {
   globalTrackingEnabled: 'global_tracking_enabled',
   linkTrackingEnabled: 'link_tracking_enabled',
@@ -685,66 +677,6 @@ export default {
       const updated = await updateSettings(env, patch);
       if (!updated) return json({ error: 'No valid settings supplied' }, 400);
       return json({ settings: updated });
-    }
-    const templateMatch = url.pathname.match(/^\/api\/templates\/([0-9a-f-]+)$/i);
-    if (request.method === 'GET' && url.pathname === '/api/templates') {
-      const result = await env.DB.prepare('SELECT * FROM templates ORDER BY updated_at DESC').all();
-      return json({ templates: result.results.map(readableTemplate) });
-    }
-    if (request.method === 'POST' && url.pathname === '/api/templates') {
-      const body = await bodyJson(request);
-      const valid = body && typeof body.name === 'string' && body.name.trim() &&
-        body.name.length <= 120 &&
-        (body.subject === undefined || body.subject === null ||
-          (typeof body.subject === 'string' && body.subject.length <= 998)) &&
-        (body.bodyHtml === undefined || body.bodyHtml === null ||
-          (typeof body.bodyHtml === 'string' && body.bodyHtml.length <= 100000)) &&
-        (body.bodyText === undefined || body.bodyText === null ||
-          (typeof body.bodyText === 'string' && body.bodyText.length <= 100000));
-      if (!valid) return json({ error: 'Valid template name and content are required' }, 400);
-      const clash = await env.DB.prepare('SELECT id FROM templates WHERE name = ?')
-        .bind(body.name.trim()).first();
-      if (clash) return json({ error: 'A template with that name already exists' }, 409);
-      const id = crypto.randomUUID();
-      const stamp = now();
-      await env.DB.prepare(`INSERT INTO templates (id, name, subject, body_html, body_text, created_at, updated_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?)`)
-        .bind(id, body.name.trim(), body.subject?.trim() || null,
-          body.bodyHtml || null, body.bodyText || null, stamp, stamp).run();
-      const row = await env.DB.prepare('SELECT * FROM templates WHERE id = ?').bind(id).first();
-      return json({ template: readableTemplate(row) }, 201);
-    }
-    if (request.method === 'PUT' && templateMatch) {
-      const id = templateMatch[1];
-      if (!isId(id)) return json({ error: 'Not found' }, 404);
-      const body = await bodyJson(request);
-      const valid = body && typeof body.name === 'string' && body.name.trim() &&
-        body.name.length <= 120 &&
-        (body.subject === undefined || body.subject === null ||
-          (typeof body.subject === 'string' && body.subject.length <= 998)) &&
-        (body.bodyHtml === undefined || body.bodyHtml === null ||
-          (typeof body.bodyHtml === 'string' && body.bodyHtml.length <= 100000)) &&
-        (body.bodyText === undefined || body.bodyText === null ||
-          (typeof body.bodyText === 'string' && body.bodyText.length <= 100000));
-      if (!valid) return json({ error: 'Valid template name and content are required' }, 400);
-      const exists = await env.DB.prepare('SELECT id FROM templates WHERE id = ?').bind(id).first();
-      if (!exists) return json({ error: 'Not found' }, 404);
-      const clash = await env.DB.prepare('SELECT id FROM templates WHERE name = ? AND id != ?')
-        .bind(body.name.trim(), id).first();
-      if (clash) return json({ error: 'A template with that name already exists' }, 409);
-      await env.DB.prepare(`UPDATE templates SET name = ?, subject = ?, body_html = ?, body_text = ?, updated_at = ?
-        WHERE id = ?`)
-        .bind(body.name.trim(), body.subject?.trim() || null, body.bodyHtml || null,
-          body.bodyText || null, now(), id).run();
-      const row = await env.DB.prepare('SELECT * FROM templates WHERE id = ?').bind(id).first();
-      return json({ template: readableTemplate(row) });
-    }
-    if (request.method === 'DELETE' && templateMatch) {
-      const id = templateMatch[1];
-      if (!isId(id)) return json({ error: 'Not found' }, 404);
-      const deleted = await env.DB.prepare('DELETE FROM templates WHERE id = ?').bind(id).run();
-      if (!deleted.meta.changes) return json({ error: 'Not found' }, 404);
-      return json({ id, deleted: true });
     }
     return json({ error: 'Not found' }, 404);
   },

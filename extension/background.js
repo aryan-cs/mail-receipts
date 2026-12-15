@@ -526,33 +526,6 @@ async function handleServiceMessage(message) {
       });
       return payload.settings && typeof payload.settings === "object" ? payload.settings : patch;
     }
-    case "SERVICE_GET_TEMPLATES": {
-      const payload = await serviceRequest("/api/templates", { method: "GET" });
-      return { templates: Array.isArray(payload.templates) ? payload.templates : [] };
-    }
-    case "SERVICE_SAVE_TEMPLATE": {
-      const template = message.template && typeof message.template === "object" ? message.template : {};
-      const body = {
-        name: typeof template.name === "string" ? template.name.slice(0, 120) : "",
-        subject: typeof template.subject === "string" ? template.subject.slice(0, 998) : null,
-        bodyHtml: typeof template.bodyHtml === "string" ? template.bodyHtml.slice(0, 100000) : null,
-        bodyText: typeof template.bodyText === "string" ? template.bodyText.slice(0, 100000) : null
-      };
-      if (!body.name.trim()) throw new Error("Give the template a name.");
-      const isUpdate = typeof template.id === "string" && template.id;
-      const payload = isUpdate
-        ? await serviceRequest(`/api/templates/${encodeURIComponent(template.id)}`, {
-            method: "PUT", body: JSON.stringify(body)
-          })
-        : await serviceRequest("/api/templates", {
-            method: "POST", body: JSON.stringify(body)
-          });
-      return payload.template && typeof payload.template === "object" ? payload.template : body;
-    }
-    case "SERVICE_DELETE_TEMPLATE": {
-      if (typeof message.id !== "string" || !message.id) throw new Error("Missing template id.");
-      return await serviceRequest(`/api/templates/${encodeURIComponent(message.id)}`, { method: "DELETE" });
-    }
     case "SERVICE_BEST_TIME": {
       const rawOffset = Number(message.utcOffsetMinutes);
       const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
@@ -618,12 +591,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   const sidePanelOnly = new Set([
     "SERVICE_GET_CONFIG", "SERVICE_CONFIGURE",
-    "SERVICE_LINKS", "SERVICE_SAVE_TEMPLATE", "SERVICE_DELETE_TEMPLATE"
+    "SERVICE_LINKS"
   ]);
   const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL"]);
   const sharedContexts = new Set([
     "SERVICE_LIST", "SERVICE_DETAIL", "SERVICE_GET_SETTINGS",
-    "SERVICE_UPDATE_SETTINGS", "SERVICE_GET_TEMPLATES", "SERVICE_BEST_TIME", "SERVICE_BEST_TIME_CALENDAR"
+    "SERVICE_UPDATE_SETTINGS", "SERVICE_BEST_TIME", "SERVICE_BEST_TIME_CALENDAR"
   ]);
   if (sidePanelOnly.has(type) && !extensionPage(sender)) {
     sendResponse({ ok: false, error: "This request is only available from the extension panel." });
@@ -647,15 +620,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
       try {
         const windowId = sender.tab?.windowId;
         if (windowId === undefined || windowId === null) throw new Error("Could not find this Chrome window.");
-        const section = message.section === "templates" ? "templates" : "dashboard";
-        await chrome.storage.local.set({
-          mailViewPanelSection: section,
-          mailViewPanelSectionAt: Date.now()
-        });
         await chrome.sidePanel.open({ windowId });
-        sendResponse({ ok: true, data: { opened: true, section } });
+        sendResponse({ ok: true, data: { opened: true } });
       } catch (error) {
-        sendResponse({ ok: false, error: String(error?.message || "Could not open the side panel. Use the Mail View toolbar icon.").slice(0, 240) });
+        sendResponse({ ok: false, error: String(error?.message || "Could not open the side panel. Use the Mail Receipts toolbar icon.").slice(0, 240) });
       }
     })();
     return true;

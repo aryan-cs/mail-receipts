@@ -5,7 +5,6 @@
   const SENT_MESSAGE = "SERVICE_SENT";
   const GET_SETTINGS_MESSAGE = "SERVICE_GET_SETTINGS";
   const UPDATE_SETTINGS_MESSAGE = "SERVICE_UPDATE_SETTINGS";
-  const GET_TEMPLATES_MESSAGE = "SERVICE_GET_TEMPLATES";
   const BEST_TIME_MESSAGE = "SERVICE_BEST_TIME";
   const BEST_TIME_CALENDAR_MESSAGE = "SERVICE_BEST_TIME_CALENDAR";
   const OPEN_PANEL_MESSAGE = "SERVICE_OPEN_PANEL";
@@ -13,35 +12,37 @@
   const PIXEL_CLASS = "mail-view-tracking-pixel";
   const PREPARE_DEBOUNCE_MS = 600;
   const SEND_CONFIRM_TIMEOUT_MS = 45_000;
-  const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif";
+  const FONT = "'Google Sans Text', 'Google Sans', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
 
   const paths = {
     mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline>',
     check: '<polyline points="20 6 9 17 4 12"></polyline>',
     alert: '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>',
     link: '<path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71"></path><path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71"></path>',
-    file: '<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline>',
-    chevron: '<polyline points="6 9 12 15 18 9"></polyline>',
-    search: '<circle cx="11" cy="11" r="8"></circle><path d="m21 21-4.35-4.35"></path>',
     calendar: '<rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line>',
     clock: '<circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>',
     loader: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83 2.83M16.24 7.76l2.83 2.83"></path>',
-    home: '<path d="M21.2 8.4c.5.38.8.97.8 1.6v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V10a2 2 0 0 1 .8-1.6l8-6a2 2 0 0 1 2.4 0l8 6Z"></path><path d="m22 10-8.97 5.7a1.94 1.94 0 0 1-2.06 0L2 10"></path>',
     x: '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
-    edit: '<path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"></path>',
-    plus: '<line x1="12" y1="5" x2="12" y2="19"></line><line x1="5" y1="12" x2="19" y2="12"></line>'
   };
+
+  const MAILBOX_PATH = "M6 14V10H4Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20H20Q20 20 20 20Q20 20 20 20V10Q20 10 20 10Q20 10 20 10H10V8H20Q20.825 8 21.413 8.587Q22 9.175 22 10V20Q22 20.825 21.413 21.413Q20.825 22 20 22H4Q3.175 22 2.588 21.413Q2 20.825 2 20V10Q2 9.175 2.588 8.587Q3.175 8 4 8H6V2H14V6H8V14ZM4 10V14V10Q4 10 4 10Q4 10 4 10V20Q4 20 4 20Q4 20 4 20Q4 20 4 20Q4 20 4 20V10Q4 10 4 10Q4 10 4 10Z";
 
   function svgIcon(name, size) {
     const span = document.createElement("span");
     span.className = "mail-view-icon";
     span.setAttribute("aria-hidden", "true");
-    span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
+    if (name === "mailbox") {
+      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + MAILBOX_PATH + '"/></svg>';
+    } else {
+      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
+    }
     return span;
   }
 
   const statesByRoot = new WeakMap();
   const liveStates = new Set();
+  const liveByDraftKey = new Map();
+  let draftCounter = 0;
   const pendingSends = [];
   let observer;
   let scanTimer;
@@ -57,8 +58,6 @@
     autoTrackEnabled: true
   };
   let sharedSettingsLoaded = false;
-  let sharedTemplates = null;
-  let sharedTemplatesPromise = null;
 
   function cleanText(value, limit) {
     return String(value || "").replace(/\s+/g, " ").trim().slice(0, limit || 500);
@@ -85,148 +84,169 @@
     const style = document.createElement("style");
     style.id = "mail-view-compose-styles";
     style.textContent = [
-      ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:#0f172a}",
+      ".mail-view-compose-ui,.mail-view-controls-row-inline,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
+      "@media (prefers-color-scheme: dark){.mail-view-compose-ui,.mail-view-controls-row-inline,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}",
+      ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:var(--mv-on)}",
       ".mail-view-compose-ui .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
-      ".mail-view-template-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:4px 0;box-sizing:border-box;z-index:100}",
-      ".mail-view-template-btn{display:inline-flex;align-items:center;gap:8px;padding:8px 14px;background:#f8fafc;color:#334155;border:1px solid #e2e8f0;border-radius:8px;font-family:inherit;font-size:12px;font-weight:500;cursor:pointer;white-space:nowrap;transition:all .15s ease}",
-      ".mail-view-template-btn:hover{background:#f1f5f9;border-color:#cbd5e1}",
-      ".mail-view-template-btn:active{transform:scale(.98)}",
-      ".mail-view-template-btn .mail-view-chevron{transition:transform .15s ease;display:inline-flex}",
-      ".mail-view-template-btn[data-open='true']{background:#f1f5f9;border-color:#94a3b8}",
-      ".mail-view-template-btn[data-open='true'] .mail-view-chevron{transform:rotate(180deg)}",
-      ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:7px;padding:5px 10px 5px 8px;border-radius:20px;border:1px solid #e2e8f0;background:#f8fafc;color:#64748b;cursor:pointer;user-select:none;flex-shrink:0;font-size:12px;font-weight:500;line-height:16px;transition:background .2s ease,border-color .2s ease,color .2s ease}",
-      ".mail-view-pill input{position:absolute;opacity:0;width:0;height:0}",
-      ".mail-view-pill .mv-dot{width:7px;height:7px;border-radius:50%;flex-shrink:0;background:#94a3b8;transition:background .2s ease}",
-      ".mail-view-pill .mv-switch{position:relative;display:inline-block;width:28px;height:16px;flex-shrink:0;pointer-events:none}",
-      ".mail-view-pill .mv-slider{position:absolute;top:0;left:0;right:0;bottom:0;border-radius:16px;background:#cbd5e1;transition:background-color .2s ease}",
-      ".mail-view-pill .mv-knob{position:absolute;height:12px;width:12px;left:2px;bottom:2px;background:#fff;border-radius:50%;transition:transform .2s cubic-bezier(.4,0,.2,1);box-shadow:0 1px 2px rgba(0,0,0,.15)}",
-      ".mail-view-pill-opens[data-enabled='true']{background:#f0fdf4;border-color:#86efac;color:#166534}",
-      ".mail-view-pill-opens[data-enabled='true'] .mv-dot{background:#22c55e}",
-      ".mail-view-pill-opens[data-enabled='true'] .mv-slider{background:#22c55e}",
-      ".mail-view-pill-opens[data-enabled='true'] .mv-knob{transform:translateX(12px)}",
-      ".mail-view-pill-links[data-enabled='true']{background:#eff6ff;border-color:#93c5fd;color:#1e40af}",
-      ".mail-view-pill-links[data-enabled='true'] .mv-slider{background:#3b82f6}",
-      ".mail-view-pill-links[data-enabled='true'] .mv-knob{transform:translateX(12px)}",
-      ".mail-view-pill[data-disabled='true']{opacity:.6;cursor:default}",
-      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:5px;padding:5px 10px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:20px;font-family:inherit;font-size:12px;font-weight:500;line-height:16px;cursor:pointer;flex-shrink:0;transition:background .15s ease}",
-      ".mail-view-best-pill:hover{background:#fde68a}",
-      ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:10px 16px;margin:8px 0;background:#f8fafc;border:1px solid #e2e8f0;border-radius:12px;transition:all .2s ease}",
-      ".mail-view-state-bar[data-state='enabled']{background:#f0fdf4;border-color:#86efac}",
-      ".mail-view-state-left{display:flex;align-items:center;gap:10px;min-width:0}",
-      ".mail-view-state-icon{width:32px;height:32px;border-radius:8px;background:#e2e8f0;color:#64748b;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:all .2s ease}",
-      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:#dcfce7;color:#16a34a}",
-      ".mail-view-state-bar[data-state='error'] .mail-view-state-icon{background:#fee2e2;color:#dc2626}",
+      ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
+      ".mail-view-controls-row-inline{display:inline-flex;flex:0 1 auto;min-width:0;width:auto;max-width:100%;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:4px;margin:0 0 0 4px;padding:0;float:right;vertical-align:top}",
+      ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
+      ".mail-view-pill .mv-dot{width:8px;height:8px;border-radius:50%;flex-shrink:0;background:var(--mv-on-mute);transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-pill[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
+      ".mail-view-pill[data-enabled='true']:hover{background:var(--mv-surface-2)}",
+      ".mail-view-pill[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
+      ".mail-view-pill[data-enabled='true'] .mv-dot{background:var(--mv-on-primary-container)}",
+      ".mail-view-pill[data-disabled='true'] input{cursor:default}",
+      ".mail-view-pill[data-disabled='true']{opacity:.55;cursor:default}",
+      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
+      ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-pill .mv-opens-icon{display:none}",
+      ".mail-view-controls-row-inline .mail-view-pill{width:36px;height:36px;min-height:36px;padding:0;justify-content:center;gap:0;border-radius:10px;background:transparent;color:var(--mv-on-dim)}",
+      ".mail-view-controls-row-inline .mail-view-pill[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
+      ".mail-view-controls-row-inline .mail-view-pill[data-enabled='true']:hover{background:var(--mv-surface-2);color:var(--mv-on-primary-container)}",
+      ".mail-view-controls-row-inline .mail-view-pill[data-enabled='false']:hover{background:rgba(60,64,67,.08);color:var(--mv-on)}",
+      "@media (prefers-color-scheme: dark){.mail-view-controls-row-inline .mail-view-pill[data-enabled='false']:hover{background:rgba(255,255,255,.12)}}",
+      ".mail-view-controls-row-inline .mail-view-pill .mv-dot{display:none}",
+      ".mail-view-controls-row-inline .mail-view-pill .mv-opens-icon{display:inline-flex}",
+      ".mail-view-controls-row-inline .mail-view-pill>span:last-child{display:none}",
+      ".mail-view-controls-row-inline .mail-view-best-pill{width:36px;height:36px;min-height:36px;padding:0;justify-content:center;gap:0;border-radius:10px;background:transparent;color:var(--mv-on-dim)}",
+      ".mail-view-controls-row-inline .mail-view-best-pill:hover{background:rgba(60,64,67,.08);color:var(--mv-on)}",
+      "@media (prefers-color-scheme: dark){.mail-view-controls-row-inline .mail-view-best-pill:hover{background:rgba(255,255,255,.12)}}",
+      ".mail-view-controls-row-inline .mail-view-best-pill .mail-view-best-label{display:none}",
+      ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:12px 16px;margin:8px 0;background:var(--mv-surface);border:none;border-radius:28px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-bar[data-state='enabled']{background:var(--mv-surface)}",
+      ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
+      ".mail-view-state-left{display:flex;align-items:center;gap:12px;min-width:0}",
+      ".mail-view-state-icon{width:40px;height:40px;border-radius:50%;background:var(--mv-surface-2);color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
+      ".mail-view-state-bar[data-state='error'] .mail-view-state-icon{background:var(--mv-error);color:var(--mv-on-error)}",
       ".mail-view-state-icon .mv-spin svg{animation:mail-view-spin 1s linear infinite}",
       "@keyframes mail-view-spin{to{transform:rotate(360deg)}}",
       ".mail-view-state-texts{display:flex;flex-direction:column;gap:2px;min-width:0}",
-      ".mail-view-state-title{font-size:13px;font-weight:600;color:#0f172a;line-height:1.3}",
-      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-title{color:#16a34a}",
-      ".mail-view-state-bar[data-state='error'] .mail-view-state-title{color:#dc2626}",
-      ".mail-view-state-desc{font-size:11px;color:#64748b;line-height:1.3;overflow-wrap:anywhere}",
+      ".mail-view-state-title{font-size:13px;font-weight:600;color:var(--mv-on);line-height:1.3}",
+      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-title{color:var(--mv-on)}",
+      ".mail-view-state-bar[data-state='error'] .mail-view-state-title{color:var(--mv-on-error-container)}",
+      ".mail-view-state-desc{font-size:11px;color:var(--mv-on-dim);line-height:1.3;overflow-wrap:anywhere}",
+      ".mail-view-state-bar[data-state='error'] .mail-view-state-desc{color:var(--mv-on-error-container)}",
       ".mail-view-state-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}",
-      ".mail-view-state-action{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:#0f172a;color:#fff;border:none;border-radius:8px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;box-shadow:0 1px 2px rgba(0,0,0,.1);white-space:nowrap;transition:all .15s ease}",
-      ".mail-view-state-action:hover:not(:disabled){background:#1e293b}",
-      ".mail-view-state-action:disabled{opacity:.7;cursor:default}",
+      ".mail-view-state-action{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 16px;box-sizing:border-box;background:var(--mv-primary-container);color:var(--mv-on-primary-container);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),transform 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-action:hover:not(:disabled){background:var(--mv-surface-2)}",
+      ".mail-view-state-action:active:not(:disabled){transform:scale(.98)}",
+      ".mail-view-state-action:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-state-action:disabled{background:var(--mv-surface-2);color:var(--mv-on-mute);cursor:default}",
       ".mail-view-state-action[hidden]{display:none!important}",
-      "." + PIXEL_CLASS + "{border:0!important;height:1px!important;opacity:0!important;overflow:hidden!important;vertical-align:top!important;width:1px!important}",
-      ".mail-view-template-menu{display:flex;flex-direction:column;position:absolute;bottom:calc(100% + 6px);left:0;z-index:2147483647;width:360px;max-width:calc(100vw - 24px);max-height:420px;background:#fff;border:1px solid #e2e8f0;border-radius:14px;box-shadow:0 -10px 40px rgba(0,0,0,.15),0 -4px 16px rgba(0,0,0,.1);overflow:hidden;animation:mail-view-slide-up .2s ease;font-family:inherit}",
-      ".mail-view-template-menu[hidden]{display:none!important}",
-      "@keyframes mail-view-slide-up{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}",
-      ".mail-view-template-head{padding:14px 16px;border-bottom:1px solid #f1f5f9;background:#fafafa}",
-      ".mail-view-template-head-title{font-size:12px;font-weight:600;color:#64748b;text-transform:uppercase;letter-spacing:.05em;margin-bottom:10px}",
-      ".mail-view-template-search-wrap{position:relative}",
-      ".mail-view-template-search-wrap .mail-view-icon{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:#94a3b8;pointer-events:none}",
-      ".mail-view-template-search{width:100%;box-sizing:border-box;padding:8px 10px 8px 32px;border:1px solid #e2e8f0;border-radius:8px;font-family:inherit;font-size:13px;color:#0f172a;background:#fff;outline:none;transition:all .15s ease}",
-      ".mail-view-template-search:focus{border-color:#94a3b8;box-shadow:0 0 0 3px rgba(15,23,42,.05)}",
-      ".mail-view-template-search::placeholder{color:#94a3b8}",
-      ".mail-view-template-list{overflow-y:auto;flex:1;min-height:0;padding:6px}",
-      ".mail-view-template-list::-webkit-scrollbar{width:6px}",
-      ".mail-view-template-list::-webkit-scrollbar-thumb{background:#e2e8f0;border-radius:3px}",
-      ".mail-view-template-empty{display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:140px;padding:28px 20px;color:#94a3b8;text-align:center}",
-      ".mail-view-template-empty-title{font-size:13px;font-weight:500;color:#64748b;margin:8px 0 2px}",
-      ".mail-view-template-empty-sub{font-size:11px;color:#94a3b8}",
-      ".mail-view-template-item{display:flex;align-items:flex-start;gap:12px;width:100%;box-sizing:border-box;padding:12px;margin:2px 0;border-radius:10px;border:1px solid transparent;background:transparent;cursor:pointer;text-align:left;font-family:inherit;transition:all .15s ease}",
-      ".mail-view-template-item:hover{background:#f8fafc;border-color:#e2e8f0}",
-      ".mail-view-template-item-icon{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#eff6ff 0%,#dbeafe 100%);color:#3b82f6;display:flex;align-items:center;justify-content:center;flex-shrink:0;margin-top:1px}",
-      ".mail-view-template-item-text{flex:1;min-width:0}",
-      ".mail-view-template-item-name{display:block;font-size:13px;font-weight:600;color:#0f172a;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-bottom:2px}",
-      ".mail-view-template-item-subject{display:block;font-size:12px;color:#64748b;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-      ".mail-view-template-item-preview{display:block;font-size:11px;color:#94a3b8;line-height:1.4;margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-      ".mail-view-template-foot{padding:10px 12px;border-top:1px solid #f1f5f9;background:#fafafa}",
-      ".mail-view-template-create{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;padding:9px 14px;background:#0f172a;color:#fff;border:none;border-radius:8px;font-family:inherit;font-size:12px;font-weight:500;cursor:pointer}",
-      ".mail-view-template-create:hover{background:#1e293b}",
-      ".mail-view-template-banner{margin:8px 0;position:relative;z-index:100}",
-      ".mail-view-template-banner-inner{padding:12px 16px;background:linear-gradient(135deg,#f8fafc 0%,#f1f5f9 100%);border:1px solid #e2e8f0;border-radius:12px;display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 1px 3px rgba(0,0,0,.05)}",
-      ".mail-view-template-banner-info{display:flex;align-items:center;gap:12px;flex:1;min-width:0;overflow:hidden}",
-      ".mail-view-template-banner-icon{width:36px;height:36px;border-radius:10px;background:linear-gradient(135deg,#ede9fe 0%,#ddd6fe 100%);color:#7c3aed;display:flex;align-items:center;justify-content:center;flex-shrink:0}",
-      ".mail-view-template-banner-text{flex:1;min-width:0;overflow:hidden}",
-      ".mail-view-template-banner-label{display:block;font-size:10px;font-weight:600;color:#8b5cf6;text-transform:uppercase;letter-spacing:.05em;margin-bottom:2px}",
-      ".mail-view-template-banner-name{display:block;font-size:13px;font-weight:600;color:#0f172a;line-height:1.4;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}",
-      ".mail-view-template-banner-actions{display:flex;align-items:center;gap:6px;flex-shrink:0}",
-      ".mail-view-template-banner-btn{display:inline-flex;align-items:center;gap:4px;padding:6px 10px;background:#fff;border:1px solid #e2e8f0;border-radius:6px;font-size:11px;font-weight:500;color:#64748b;cursor:pointer;font-family:inherit}",
-      ".mail-view-template-banner-btn-primary{background:#0f172a;border-color:#0f172a;color:#fff}",
-      ".mail-view-vendor-notice{font-size:11px;color:#94a3b8}",
+      ".mail-view-vendor-notice{display:block;font-size:11px;line-height:16px;color:var(--mv-on-mute);margin:4px 0}",
       ".mail-view-best-backdrop{position:fixed;inset:0;z-index:2147483646;background:transparent}",
-      ".mail-view-best-pop{position:fixed;width:360px;max-width:calc(100vw - 16px);max-height:82vh;overflow:auto;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:16px;box-shadow:0 16px 48px rgba(0,0,0,.24);z-index:2147483647;font-family:" + FONT + "}",
-      ".mail-view-best-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:14px 16px 10px;border-bottom:1px solid #f1f5f9}",
-      ".mail-view-best-title{font-size:13px;font-weight:700;color:#0f172a;line-height:1.3}",
-      ".mail-view-best-sub{font-size:11px;color:#64748b;line-height:1.4;margin-top:2px}",
-      ".mail-view-best-close{flex:0 0 auto;width:28px;height:28px;border:1px solid #e2e8f0;border-radius:8px;background:#f8fafc;color:#475569;cursor:pointer;display:flex;align-items:center;justify-content:center}",
+      ".mail-view-best-pop{position:fixed;width:360px;max-width:calc(100vw - 16px);max-height:82vh;overflow:auto;background:var(--mv-bg);color:var(--mv-on);border:none;border-radius:28px;box-shadow:0 24px 48px rgba(0,0,0,.5),0 4px 12px rgba(0,0,0,.4);z-index:2147483647;font-family:" + FONT + "}",
+      ".mail-view-best-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 6px}",
+      ".mail-view-best-title{font-size:13px;font-weight:700;color:var(--mv-on);line-height:1.3}",
+      ".mail-view-best-sub{font-size:11px;color:var(--mv-on-dim);line-height:1.4;margin-top:2px}",
+      ".mail-view-best-close{flex:0 0 auto;width:40px;height:40px;border:none;border-radius:50%;background:var(--mv-surface);color:var(--mv-on-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-best-close:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
+      ".mail-view-best-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-best-list{display:grid}",
-      ".mail-view-best-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px;border-bottom:1px solid #f1f5f9}",
-      ".mail-view-best-when{font-size:12px;font-weight:600;color:#0f172a}",
+      ".mail-view-best-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px}",
+      ".mail-view-best-when{font-size:12px;font-weight:600;color:var(--mv-on)}",
       ".mail-view-best-meta{display:flex;align-items:center;gap:6px;margin-top:3px}",
-      ".mail-view-best-badge{font-size:10px;font-weight:600;padding:2px 8px;border-radius:9999px;border:1px solid transparent}",
-      ".mail-view-best-badge-history{background:#dcfce7;color:#166534}",
-      ".mail-view-best-badge-fallback{background:#fef3c7;color:#92400e;border-color:#fde68a}",
-      ".mail-view-best-opens{font-size:11px;color:#94a3b8}",
-      ".mail-view-best-schedule{flex:0 0 auto;padding:6px 10px;background:#0f172a;color:#fff;border:none;border-radius:8px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit}",
-      ".mail-view-best-schedule:hover{background:#1e293b}",
-      ".mail-view-best-schedule:disabled{opacity:.6;cursor:default}",
-      ".mail-view-best-status{padding:8px 16px;font-size:11px;line-height:1.4;color:#64748b}",
-      ".mail-view-best-status-error{color:#b3261e}",
-      ".mail-view-best-foot{padding:10px 16px 12px;font-size:11px;color:#94a3b8;line-height:1.4}",
-      ".mail-view-state-actions .mail-view-best-barbtn{display:inline-flex;align-items:center;gap:5px;padding:8px 12px;background:#fef3c7;color:#92400e;border:1px solid #fde68a;border-radius:8px;font-family:inherit;font-size:12px;font-weight:600;cursor:pointer;white-space:nowrap}",
-      ".mail-view-state-actions .mail-view-best-barbtn:hover{background:#fde68a}",
-      ".mail-view-state-actions .mail-view-pill-links{border-radius:6px;padding:6px 10px}",
-      ".mail-view-state-actions .mail-view-pill-links[input], .mail-view-state-actions .mail-view-pill-links{gap:6px}",
-      ".mail-view-state-actions .mail-view-pill-links input{position:static;opacity:1;width:14px;height:14px;accent-color:#3b82f6;margin:0}",
-      ".mail-view-state-actions .mail-view-pill-links .mv-switch{display:none}",
-      ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']{background:#dbeafe;border-color:#93c5fd;color:#1e40af}",
-      ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']{background:#f1f5f9;border-color:#e2e8f0;color:#64748b}",
-      ".mail-view-calendar{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;height:580px;max-width:94vw;max-height:92vh;background:#fff;color:#0f172a;border:1px solid #e2e8f0;border-radius:12px;box-shadow:0 16px 48px rgba(0,0,0,.24);z-index:2147483647;overflow:hidden;font-family:" + FONT + ";display:flex;flex-direction:column}",
-      ".mail-view-cal-head{display:flex;align-items:center;gap:6px;padding:10px 12px;border-bottom:1px solid #f1f5f9;flex-wrap:wrap}",
-      ".mail-view-cal-title{font-size:14px;font-weight:600;color:#0f172a;margin-right:4px}",
-      ".mail-view-cal-navbtn{padding:4px 10px;border:1px solid #e2e8f0;border-radius:6px;background:#fff;color:#334155;font-size:12px;font-weight:500;cursor:pointer;font-family:inherit}",
-      ".mail-view-cal-navbtn:hover{background:#f8fafc}",
-      ".mail-view-cal-month{font-size:14px;font-weight:600;color:#0f172a;min-width:130px;text-align:center}",
-      ".mail-view-cal-chip{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:4px;font-size:10px;font-weight:600}",
-      ".mail-view-cal-chip-sent{background:rgba(99,102,241,.1);color:rgb(79,70,229)}",
-      ".mail-view-cal-chip-sched{background:#f3e8ff;color:#6b21a8;border:1px solid #e9d5ff}",
-      ".mail-view-cal-trend{color:#d97706;font-size:11px;font-weight:600}",
-      ".mail-view-cal-dot{width:8px;height:8px;border-radius:50%;background:#f59e0b;display:inline-block}",
-      ".mail-view-cal-help{width:24px;height:24px;border-radius:50%;border:1px solid #e2e8f0;background:#f8fafc;color:#475569;cursor:pointer;font-size:12px;font-weight:700}",
-      ".mail-view-cal-legend{padding:8px 12px;font-size:11px;line-height:1.5;color:#475569;background:#f8fafc;border-bottom:1px solid #f1f5f9}",
-      ".mail-view-cal-sub{padding:6px 12px;font-size:11px;color:#64748b;border-bottom:1px solid #f1f5f9}",
-      ".mail-view-cal-body{flex:1;overflow:auto;min-height:0}",
-      ".mail-view-cal-grid{display:grid;grid-template-columns:56px repeat(7,minmax(78px,1fr));min-width:640px}",
-      ".mail-view-cal-dh{position:sticky;top:0;background:#fff;z-index:2;text-align:center;padding:6px 2px;border-bottom:1px solid #e2e8f0;font-size:11px;color:#64748b;font-weight:600}",
-      ".mail-view-cal-dh-num{display:block;font-size:14px;color:#0f172a}",
-      ".mail-view-cal-dh-today .mail-view-cal-dh-num{color:#1a73e8}",
-      ".mail-view-cal-th{font-size:11px;color:#64748b;text-align:right;padding:4px 8px 0 0;border-bottom:1px solid #f8fafc;height:28px;box-sizing:border-box}",
-      ".mail-view-cal-cell{height:28px;border:none;border-bottom:1px solid #f1f5f9;border-left:1px solid #f1f5f9;background:#fff;padding:0;margin:0;font-family:inherit;font-size:10px;color:#334155;cursor:default;text-align:center;overflow:hidden;white-space:nowrap}",
+      ".mail-view-best-badge{font-size:10px;font-weight:600;padding:3px 10px;border-radius:999px;border:none}",
+      ".mail-view-best-badge-history{background:var(--mv-primary);color:var(--mv-on-primary)}",
+      ".mail-view-best-badge-fallback{background:var(--mv-surface);color:var(--mv-on-dim)}",
+      ".mail-view-best-opens{font-size:11px;color:var(--mv-on-mute)}",
+      ".mail-view-best-schedule{flex:0 0 auto;min-height:36px;padding:6px 14px;background:var(--mv-primary);color:var(--mv-on-primary);border:none;border-radius:999px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-best-schedule:hover{background:var(--mv-primary-hover)}",
+      ".mail-view-best-schedule:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-best-schedule:disabled{background:var(--mv-surface-2);color:var(--mv-on-mute);cursor:default}",
+      ".mail-view-best-status{padding:8px 16px;font-size:11px;line-height:1.4;color:var(--mv-on-dim)}",
+      ".mail-view-best-status-error{color:var(--mv-error)}",
+      ".mail-view-best-foot{padding:10px 16px 14px;font-size:11px;color:var(--mv-on-mute);line-height:1.4}",
+      ".mail-view-state-actions .mail-view-best-barbtn{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface-2);color:var(--mv-on);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-actions .mail-view-best-barbtn:hover{background:var(--mv-surface)}",
+      ".mail-view-state-actions .mail-view-best-barbtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-surface),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-state-actions .mail-view-pill-links{border-radius:999px;padding:0 14px;height:36px;min-height:36px;background:transparent;color:var(--mv-on-dim)}",
+      ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
+      ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']:hover{background:var(--mv-surface-2)}",
+      ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
+      ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']{background:transparent;color:var(--mv-on-dim)}",
+      ".mail-view-calendar{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;height:580px;max-width:94vw;max-height:92vh;background:var(--mv-bg);color:var(--mv-on);border:none;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55);z-index:2147483647;overflow:hidden;font-family:" + FONT + ";display:flex;flex-direction:column}",
+      ".mail-view-cal-head{display:flex;align-items:center;gap:8px;padding:12px 16px 8px;flex-wrap:wrap}",
+      ".mail-view-cal-title{font-size:14px;font-weight:600;color:var(--mv-on);margin-right:4px}",
+      ".mail-view-cal-navbtn{min-height:40px;padding:8px 16px;border:none;border-radius:999px;background:var(--mv-surface);color:var(--mv-on-dim);font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-cal-navbtn:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
+      ".mail-view-cal-navbtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-cal-month{font-size:14px;font-weight:600;color:var(--mv-on);min-width:130px;text-align:center}",
+      ".mail-view-cal-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:600}",
+      ".mail-view-cal-chip-sent{background:var(--mv-primary);color:var(--mv-on-primary)}",
+      ".mail-view-cal-chip-sched{background:var(--mv-surface);color:var(--mv-on)}",
+      ".mail-view-cal-trend{color:var(--mv-on-dim);font-size:11px;font-weight:600}",
+      ".mail-view-cal-dot{width:8px;height:8px;border-radius:50%;background:var(--mv-on);display:inline-block}",
+      ".mail-view-cal-help{width:40px;height:40px;border-radius:50%;border:none;background:var(--mv-surface);color:var(--mv-on-dim);cursor:pointer;font-size:12px;font-weight:700;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-cal-help:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
+      ".mail-view-cal-help:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-cal-legend{padding:2px 16px 8px;font-size:11px;line-height:1.5;color:var(--mv-on-dim)}",
+      ".mail-view-cal-sub{padding:2px 16px 8px;font-size:11px;color:var(--mv-on-mute)}",
+      ".mail-view-cal-body{flex:1;overflow:auto;min-height:0;padding:0 8px 8px}",
+      ".mail-view-cal-grid{display:grid;grid-template-columns:56px repeat(7,minmax(78px,1fr));gap:2px;min-width:640px}",
+      ".mail-view-cal-dh{position:sticky;top:0;background:var(--mv-bg);z-index:2;text-align:center;padding:6px 2px;font-size:11px;color:var(--mv-on-mute);font-weight:600}",
+      ".mail-view-cal-dh-num{display:block;font-size:14px;color:var(--mv-on)}",
+      ".mail-view-cal-dh-today .mail-view-cal-dh-num{display:inline-block;background:var(--mv-primary);color:var(--mv-on-primary);border-radius:999px;padding:1px 9px}",
+      ".mail-view-cal-th{font-size:11px;color:var(--mv-on-mute);text-align:right;padding:4px 8px 0 0;height:32px;box-sizing:border-box}",
+      ".mail-view-cal-cell{height:32px;border:none;border-radius:999px;background:var(--mv-surface-low);padding:0;margin:0;font-family:inherit;font-size:10px;color:var(--mv-on-dim);cursor:default;text-align:center;overflow:hidden;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       "button.mail-view-cal-cell{cursor:pointer}",
-      "button.mail-view-cal-cell:hover{background:#eff6ff}",
-      ".mail-view-cal-cell[data-past='true']{color:#cbd5e1}",
-      ".mail-view-cal-cell[data-suggested='true']{outline:2px solid #f59e0b;outline-offset:-2px;background:#fffbeb;font-weight:700}",
-      ".mail-view-cal-cell[data-selected='true']{background:#dbeafe!important;outline:2px solid #2563eb;outline-offset:-2px}",
-      ".mail-view-cal-foot{display:flex;align-items:center;gap:10px;padding:10px 12px;border-top:1px solid #f1f5f9;flex-wrap:wrap}",
-      ".mail-view-cal-chosen{font-size:12px;font-weight:600;color:#0f172a;flex:1;min-width:160px}",
-      ".mail-view-cal-schedule-btn{padding:8px 16px;background:#0f172a;color:#fff;border:none;border-radius:8px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit}",
-      ".mail-view-cal-schedule-btn:disabled{opacity:.5;cursor:default}",
-      ".mail-view-cal-nowline{outline:1px solid #dc2626}"
+      "button.mail-view-cal-cell:hover{background:var(--mv-surface);color:var(--mv-on)}",
+      "button.mail-view-cal-cell:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--mv-halo)}",
+      ".mail-view-cal-cell[data-past='true']{color:var(--mv-on-mute);opacity:.55}",
+      ".mail-view-cal-cell[data-suggested='true']{box-shadow:inset 0 0 0 2px var(--mv-primary);background:var(--mv-surface-2);color:var(--mv-on);font-weight:700}",
+      ".mail-view-cal-cell[data-selected='true']{background:var(--mv-primary)!important;color:var(--mv-on-primary)!important;box-shadow:inset 0 0 0 2px var(--mv-primary)}",
+      ".mail-view-cal-foot{display:flex;align-items:center;gap:10px;padding:12px 16px 16px;flex-wrap:wrap}",
+      ".mail-view-cal-chosen{font-size:12px;font-weight:600;color:var(--mv-on);flex:1;min-width:160px}",
+      ".mail-view-cal-schedule-btn{min-height:40px;padding:8px 18px;background:var(--mv-primary);color:var(--mv-on-primary);border:none;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-cal-schedule-btn:hover:not(:disabled){background:var(--mv-primary-hover)}",
+      ".mail-view-cal-schedule-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
+      ".mail-view-cal-schedule-btn:disabled{background:var(--mv-surface-2);color:var(--mv-on-mute);cursor:default}",
+      ".mail-view-cal-nowline{box-shadow:inset 0 0 0 2px var(--mv-error)}",
+      "@media (max-width:680px){.mail-view-cal-grid{grid-template-columns:44px repeat(7,minmax(46px,1fr));min-width:0}.mail-view-cal-cell{font-size:8px}.mail-view-cal-month{min-width:100px}}",
+      "@media (prefers-reduced-motion:reduce){.mail-view-compose-ui *,.mail-view-calendar *,.mail-view-best-pop *{transition-duration:.01ms!important;animation-duration:.01ms!important}}"
     ].join("\n");
     document.head.appendChild(style);
+  }
+
+  const PROTECTED_SELECTOR = ".gmail_signature, .gmail_quote, .gmail_attr";
+  function isProtectedElement(element) {
+    if (!(element instanceof Element)) return false;
+    return Boolean(element.closest(PROTECTED_SELECTOR));
+  }
+  function isProtectedTopLevel(node, editor) {
+    if (!node || node.parentNode !== editor || node.nodeType !== 1) return false;
+    return node.matches(".gmail_signature") || node.matches(".gmail_quote") || node.matches(".gmail_attr") ||
+      isProtectedElement(node);
+  }
+  function topLevelChild(editor, node) {
+    let current = node;
+    while (current && current.parentNode !== editor) current = current.parentNode;
+    return current;
+  }
+  function firstProtectedChild(editor) {
+    for (const child of editor.childNodes) {
+      if (isProtectedTopLevel(child, editor)) return child;
+    }
+    const found = editor.querySelector(".gmail_signature, .gmail_quote");
+    return found ? topLevelChild(editor, found) : null;
+  }
+  function dispatchEditorInput(state, suppress) {
+    const editor = state.editor;
+    if (!editor) return;
+    if (suppress) {
+      state.suppressInputCount = (state.suppressInputCount || 0) + 1;
+      state.ownMutationGuardUntil = Date.now() + 1200;
+    }
+    editor.dispatchEvent(new Event("input", { bubbles: true }));
+    if (suppress) state.suppressInputCount = Math.max(0, (state.suppressInputCount || 1) - 1);
+  }
+  function noteOwnEditorMutation(state) {
+    state.ownMutationGuardUntil = Date.now() + 1200;
   }
 
   function findEditor(root) {
@@ -286,27 +306,33 @@
     return { subject, recipients: Array.from(recipientSet) };
   }
 
-  function trackerPresence() {
-    const trackmailbox = Boolean(document.querySelector("#nomos-global-toggle, .nomos-status-badge, .nomos-tracking-pixel"));
-    const mailsuite = Boolean(document.querySelector("[data-mt-composer], .mt-tool-button, .mt-send"));
+  function trackerPresence(root) {
+    const scope = root || document;
+    const trackmailbox = Boolean(scope.querySelector("#nomos-global-toggle, .nomos-status-badge, .nomos-tracking-pixel"));
+    const mailsuite = Boolean(scope.querySelector("[data-mt-composer], .mt-tool-button, .mt-send"));
     return { trackmailbox, mailsuite };
   }
 
   function activeTrackerReason(state) {
     const editor = state.editor;
-    if (editor.querySelector(".nomos-tracking-pixel") || state.root.querySelector("[data-tracking-enabled='true']")) {
-      return "TrackMailBox already added tracking to this message. Turn it off before using Mail View.";
+    const root = state.root;
+    const rootTracked = root.getAttribute && root.getAttribute("data-tracking-enabled") === "true";
+    if (rootTracked || (root.matches && root.matches("[data-tracking-enabled='true']"))) {
+      return "TrackMailBox already added tracking to this message. Turn it off before using Mail Receipts.";
+    }
+    if (editor.querySelector(".nomos-tracking-pixel") || root.querySelector("[data-tracking-enabled='true']")) {
+      return "TrackMailBox already added tracking to this message. Turn it off before using Mail Receipts.";
     }
     if (editor.querySelector(".mt-signature, .mt-old-signature, img[src*='mailtrack.io/trace'], img[src*='mailsuite.com/trace']")) {
-      return "Mailtrack already added tracking to this message. Turn it off before using Mail View.";
+      return "Mailtrack already added tracking to this message. Turn it off before using Mail Receipts.";
     }
-    const checkedMailtrackToggle = Array.from(document.querySelectorAll(".mt-track-opens-item"))
+    const checkedMailtrackToggle = Array.from(root.querySelectorAll(".mt-track-opens-item"))
       .some(item => visible(item) && Boolean(
         item.querySelector("input#trackingEnabled")?.checked ||
         item.querySelector("[role='checkbox'][aria-checked='true']")
       ));
     if (checkedMailtrackToggle) {
-      return "Mailtrack open tracking is enabled for this message. Turn it off before using Mail View.";
+      return "Mailtrack open tracking is enabled for this message. Turn it off before using Mail Receipts.";
     }
     return "";
   }
@@ -320,6 +346,7 @@
     const links = [];
     for (const anchor of state.editor.querySelectorAll("a[href]")) {
       if (anchor.dataset.mailViewLink) continue;
+      if (isProtectedElement(anchor)) continue;
       let parsed;
       try { parsed = new URL(anchor.href); } catch { continue; }
       if (parsed.protocol !== "http:" && parsed.protocol !== "https:") continue;
@@ -338,6 +365,7 @@
     const links = [];
     const rewriteByAnchor = new Map((state.linkRewrites || []).map(item => [item.anchor, item]));
     for (const anchor of state.editor.querySelectorAll("a[href]")) {
+      if (isProtectedElement(anchor)) continue;
       let value = null;
       if (anchor.dataset.mailViewLink) {
         const rewrite = rewriteByAnchor.get(anchor);
@@ -379,6 +407,7 @@
     if (!byUrl.size) return;
     for (const anchor of state.editor.querySelectorAll("a[href]")) {
       if (anchor.dataset.mailViewLink) continue;
+      if (isProtectedElement(anchor)) continue;
       let href;
       try { href = new URL(anchor.href).toString(); } catch { continue; }
       const redirect = byUrl.get(href);
@@ -388,7 +417,8 @@
       anchor.dataset.mailViewLink = "1";
     }
     if (state.linkRewrites.length) {
-      state.editor.dispatchEvent(new Event("input", { bubbles: true }));
+      noteOwnEditorMutation(state);
+      dispatchEditorInput(state, true);
     }
   }
 
@@ -423,40 +453,324 @@
     }
   }
 
-  function fitComposeFooter(state) {
-    if (!state.wrapper.isConnected || state.footerQueued) return;
-    state.footerQueued = true;
-    requestAnimationFrame(() => {
-      state.footerQueued = false;
-      if (!state.wrapper.isConnected || !state.sendButton.isConnected) return;
-      const extra = state.wrapper.offsetHeight || 0;
-      let node = state.sendButton;
-      while (node && node !== state.root) {
-        node = node.parentElement;
-        if (!node) break;
-        const cur = node.style ? node.style.height : "";
-        if (!cur) {
-          const computed = parseFloat(getComputedStyle(node).height || "");
-          const overflow = getComputedStyle(node).overflowY;
-          if (Number.isFinite(computed) && computed > 40 && (overflow === "auto" || overflow === "scroll" || overflow === "hidden")) {
-            node.dataset.mailViewBaseHeight = String(computed);
-            node.dataset.mailViewMineHeight = String(computed + extra) + "px";
-            node.style.height = (computed + extra) + "px";
-          }
-          continue;
-        }
-        const parsed = parseFloat(cur);
-        if (!Number.isFinite(parsed)) continue;
-        const mineKey = "mailViewMineHeight";
-        const baseKey = "mailViewBaseHeight";
-        if (node.dataset[mineKey] !== cur) node.dataset[baseKey] = String(parsed);
-        const base = parseFloat(node.dataset[baseKey] || String(parsed));
-        const want = Math.max(0, base + extra) + "px";
-        node.dataset[mineKey] = want;
-        if (cur !== want) node.style.height = want;
+  function containsPromptText(node) {
+    if (!node || !node.querySelectorAll) return false;
+    for (const el of node.querySelectorAll("div, span, [role='textbox'], textarea")) {
+      const text = cleanText(el.getAttribute && el.getAttribute("aria-label") || el.innerText || el.textContent, 80);
+      if (/describe your message/i.test(text) && text.length < 80) return true;
+    }
+    return false;
+  }
+
+  function resolveNativeActionGroup(state) {
+    const send = state.sendButton;
+    const editor = state.editor;
+    if (!send || !editor || !send.isConnected) return null;
+    if (editor.contains(send)) return null;
+    let group = send;
+    let guard = 0;
+    while (group.parentElement && group.parentElement !== state.root && guard < 12) {
+      guard += 1;
+      const parent = group.parentElement;
+      if (parent.contains(editor)) break;
+      if (parent.querySelector('input[name="subjectbox"], input[name="subject"], input[name="to"]')) break;
+      if (containsPromptText(parent) && !containsPromptText(group)) break;
+      group = parent;
+    }
+    if (!group || group === editor || group.contains(editor)) return null;
+    if (!(editor.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING)) return null;
+    return group;
+  }
+
+  function resolveMount(state) {
+    const group = resolveNativeActionGroup(state);
+    if (!group) return null;
+    const mountParent = group.parentElement;
+    if (!mountParent || mountParent === state.editor || state.editor.contains(mountParent)) return null;
+    if (mountParent.closest('button, a, [role="button"], [role="menu"], [role="menuitem"], input, textarea, select, label')) return null;
+    const tag = mountParent.tagName;
+    const isTableSection = tag === "TBODY" || tag === "THEAD" || tag === "TFOOT" || tag === "TABLE";
+    if (isTableSection) {
+      if (group.tagName !== "TR") return null;
+      return { group, mountParent, before: group, table: true };
+    }
+    if (tag === "TR" || tag === "COLGROUP" || tag === "COL") return null;
+    let display = "";
+    let direction = "";
+    try {
+      const cs = getComputedStyle(mountParent);
+      display = cs.display; direction = cs.flexDirection;
+    } catch (_) { return null; }
+    if (display === "none") return null;
+    if (display === "inline-flex" || display === "inline-block" || display === "inline") return null;
+    if (display === "flex" && direction !== "column" && direction !== "column-reverse") return null;
+    const stacking = ["block", "flex", "grid", "table-cell", "list-item", "flow-root", "table"];
+    if (!stacking.includes(display)) return null;
+    return { group, mountParent, before: group, table: false };
+  }
+
+  function resolveInlineHost(state) {
+    const group = resolveNativeActionGroup(state);
+    if (!group) return null;
+    let host = group;
+    const tag = host.tagName;
+    if (tag === "TR" || tag === "TBODY" || tag === "THEAD" || tag === "TFOOT" || tag === "TABLE") {
+      const cell = Array.from(host.querySelectorAll("td, th")).find((candidate) =>
+        candidate.contains(state.sendButton) && !candidate.contains(state.editor));
+      if (!cell) return null;
+      host = cell;
+    }
+    if (!host.isConnected || host === state.editor || host.contains(state.editor)) return null;
+    if (containsPromptText(host)) return null;
+    if (host.closest('button, a, [role="button"], [role="menu"], [role="menuitem"], input, textarea, select, label')) return null;
+    if (host.classList && host.classList.contains(CONTROL_CLASS)) return null;
+    let display = "";
+    try { display = getComputedStyle(host).display; } catch (_) { return null; }
+    if (display === "none") return null;
+    const allowed = ["flex", "inline-flex", "block", "table-cell", "inline-block", "list-item", "flow-root"];
+    if (!allowed.includes(display)) return null;
+    return host;
+  }
+
+  function ensureInlineOrFallback(state) {
+    const host = resolveInlineHost(state);
+    const row = state.controlsRow;
+    if (!row) return false;
+    if (host) {
+      if (row.parentElement !== host) {
+        state.inlineBaseHeight = host.getBoundingClientRect().height || 0;
+        host.appendChild(row);
+      }
+      row.classList.add("mail-view-controls-row-inline");
+      state.inlineHost = host;
+      return true;
+    }
+    state.inlineHost = null;
+    state.inlineBaseHeight = 0;
+    row.classList.remove("mail-view-controls-row-inline");
+    if (row.parentElement !== state.wrapper) state.wrapper.insertBefore(row, state.bar || null);
+    return false;
+  }
+
+  function mountWrapper(state, mount) {
+    const wrapper = state.wrapper;
+    if (mount.table) {
+      let host = state.tableHost;
+      if (!host || !host.isConnected || host.parentNode !== mount.mountParent) {
+        if (host) host.remove();
+        host = document.createElement("tr");
+        host.className = "mail-view-compose-table-row";
+        const cell = document.createElement("td");
+        cell.setAttribute("colspan", "2");
+        host.appendChild(cell);
+        mount.mountParent.insertBefore(host, mount.before);
+        state.tableHost = host;
+      }
+      const cell = state.tableHost.firstElementChild;
+      if (cell && wrapper.parentNode !== cell) cell.appendChild(wrapper);
+    } else {
+      if (state.tableHost) { state.tableHost.remove(); state.tableHost = null; }
+      if (wrapper.parentNode !== mount.mountParent || wrapper.nextSibling !== mount.before) {
+        mount.mountParent.insertBefore(wrapper, mount.before);
+      }
+    }
+    state.mountInfo = mount;
+  }
+
+  function ensureWrapperMounted(state) {
+    const mount = resolveMount(state);
+    if (!mount) return null;
+    const expectedParent = mount.table ? (state.tableHost && state.tableHost.isConnected ? state.tableHost.firstElementChild : null) : mount.mountParent;
+    if (state.wrapper.isConnected && expectedParent && state.wrapper.parentNode === expectedParent &&
+        (mount.table || state.wrapper.nextSibling === mount.before)) {
+      state.mountInfo = mount;
+      return mount;
+    }
+    mountWrapper(state, mount);
+    return mount;
+  }
+
+  function collectFooterNodes(state) {
+    const found = [];
+    const seen = new Set();
+    let node = state.sendButton;
+    let guard = 0;
+    while (node && node !== state.root && guard < 16) {
+      guard += 1;
+      if (node instanceof Element && !node.contains(state.editor) && !seen.has(node)) {
+        seen.add(node);
+        found.push(node);
+      }
+      node = node.parentElement;
+      if (node && node.contains && node.contains(state.editor) && node !== state.root) {
+        // Keep climbing only to include a mount parent that does not contain the
+        // editor; ancestors above one that does are dialog sized nodes.
+        const parentOfInterest = node.parentElement;
+        if (!parentOfInterest || parentOfInterest === state.root) break;
+        // If this containing node is the mount parent its parent is the break point.
+        if (state.mountInfo && node === state.mountInfo.mountParent) break;
+        // Otherwise continue: a higher sibling container cannot contain send
+        // without also containing editor in Gmail compose structure, but stop
+        // at the first editor-containing ancestor to avoid dialog growth.
         break;
       }
+    }
+    return found;
+  }
+
+  function collectBodyNodes(state) {
+    const found = [];
+    const seen = new Set();
+    let node = state.editor;
+    let guard = 0;
+    while (node && node !== state.root && guard < 16) {
+      guard += 1;
+      if (node instanceof Element && !seen.has(node)) { seen.add(node); found.push(node); }
+      node = node.parentElement;
+    }
+    return found;
+  }
+
+  function fitterAdjust(state, element, prop, delta, min) {
+    if (!element || !element.style || !state.fitter) return false;
+    const key = prop[0].toUpperCase() + prop.slice(1);
+    const baseKey = "mailViewBase" + key;
+    const mineKey = "mailViewMine" + key;
+    const cur = element.style[prop];
+    if (!cur) {
+      delete element.dataset[baseKey];
+      delete element.dataset[mineKey];
+      return false;
+    }
+    const parsed = parseFloat(cur);
+    if (!Number.isFinite(parsed)) return false;
+    if (cur !== element.dataset[mineKey]) element.dataset[baseKey] = String(parsed);
+    const base = parseFloat(element.dataset[baseKey] || String(parsed));
+    const effectiveBase = Number.isFinite(base) ? base : parsed;
+    const want = Math.max(min, effectiveBase + delta) + "px";
+    element.dataset[mineKey] = want;
+    if (!state.fitter.tracked.has(element)) state.fitter.tracked.set(element, new Set());
+    state.fitter.tracked.get(element).add(prop);
+    if (cur !== want) element.style[prop] = want;
+    return true;
+  }
+
+  function outerHeightOf(element) {
+    if (!element || !element.isConnected) return 0;
+    const cs = getComputedStyle(element);
+    if (cs.display === "none" || cs.visibility === "hidden") return 0;
+    const rect = element.getBoundingClientRect();
+    if (!rect.height) return 0;
+    return element.offsetHeight + (parseFloat(cs.marginTop) || 0) + (parseFloat(cs.marginBottom) || 0);
+  }
+
+  function topLevelRowsHeight(state) {
+    let total = 0;
+    if (state.bar && state.bar.parentElement === state.wrapper) total += outerHeightOf(state.bar);
+    if (state.presenceNotice && state.presenceNotice.parentElement === state.wrapper) total += outerHeightOf(state.presenceNotice);
+    if (state.controlsRow && state.controlsRow.parentElement === state.wrapper) total += outerHeightOf(state.controlsRow);
+    if (state.controlsRow && state.inlineHost && state.controlsRow.parentElement === state.inlineHost && state.inlineHost.isConnected) {
+      const hostHeight = state.inlineHost.getBoundingClientRect().height;
+      const base = state.inlineBaseHeight || state.sendButton?.getBoundingClientRect().height || 36;
+      total += Math.max(0, hostHeight - base);
+    }
+    return total;
+  }
+
+  function rootOrDialogPinned(state) {
+    let node = state.wrapper.parentElement;
+    let guard = 0;
+    while (node && guard < 16) {
+      guard += 1;
+      if (node.style && node.style.height) return true;
+      if (node === state.root) break;
+      node = node.parentElement;
+    }
+    return false;
+  }
+
+  function fitNow(state) {
+    const fitter = state.fitter;
+    if (!fitter || fitter.disposed || fitter.fitting) return;
+    if (!state.wrapper.isConnected || !state.sendButton || !state.sendButton.isConnected) return;
+    fitter.fitting = true;
+    try {
+      const extra = topLevelRowsHeight(state);
+      const footers = collectFooterNodes(state);
+      let pinned = false;
+      for (const footer of footers) pinned = fitterAdjust(state, footer, "height", extra, 0) || pinned;
+      if (pinned || rootOrDialogPinned(state) || extra > 0) {
+        fitterAdjust(state, state.editor, "minHeight", -extra, 60);
+        for (const body of collectBodyNodes(state)) {
+          if (body === state.editor) continue;
+          fitterAdjust(state, body, "height", -extra, 80);
+          fitterAdjust(state, body, "minHeight", -extra, 80);
+        }
+      }
+    } catch (_) {
+    } finally {
+      fitter.fitting = false;
+    }
+  }
+
+  function scheduleFit(state) {
+    if (!state.fitter || state.fitter.fitQueued) return;
+    state.fitter.fitQueued = true;
+    requestAnimationFrame(() => {
+      if (state.fitter) state.fitter.fitQueued = false;
+      fitNow(state);
     });
+  }
+
+  function teardownFitter(state) {
+    const fitter = state.fitter;
+    if (!fitter) return;
+    fitter.disposed = true;
+    if (fitter.mutationObserver) fitter.mutationObserver.disconnect();
+    if (fitter.resizeObserver) fitter.resizeObserver.disconnect();
+    state.fitter = null;
+    for (const [element, props] of fitter.tracked) {
+      for (const prop of props) {
+        const key = prop[0].toUpperCase() + prop.slice(1);
+        const baseKey = "mailViewBase" + key;
+        const mineKey = "mailViewMine" + key;
+        const base = element.dataset ? element.dataset[baseKey] : undefined;
+        if (element.style) element.style[prop] = base !== undefined && Number.isFinite(parseFloat(base)) ? parseFloat(base) + "px" : "";
+        if (element.dataset) { delete element.dataset[baseKey]; delete element.dataset[mineKey]; }
+      }
+    }
+    fitter.tracked.clear();
+  }
+
+  function setupFitter(state) {
+    if (state.fitter) teardownFitter(state);
+    const footers = collectFooterNodes(state);
+    const bodies = collectBodyNodes(state);
+    const targets = [...new Set([...footers, ...bodies, state.editor].filter(Boolean))];
+    const fitter = {
+      tracked: new Map(),
+      fitting: false,
+      fitQueued: false,
+      disposed: false,
+      mutationObserver: null,
+      resizeObserver: null
+    };
+    state.fitter = fitter;
+    fitter.mutationObserver = new MutationObserver(() => scheduleFit(state));
+    for (const target of targets) {
+      try { fitter.mutationObserver.observe(target, { attributes: true, attributeFilter: ["style"] }); } catch (_) {}
+    }
+    if (typeof ResizeObserver !== "undefined") {
+      fitter.resizeObserver = new ResizeObserver(() => scheduleFit(state));
+      for (const row of [state.controlsRow, state.bar, state.wrapper, state.inlineHost]) {
+        if (row) { try { fitter.resizeObserver.observe(row); } catch (_) {} }
+      }
+    }
+    fitNow(state);
+  }
+
+  function fitComposeFooter(state) {
+    scheduleFit(state);
   }
 
   function renderComposeUI(state) {
@@ -484,7 +798,7 @@
     let mode = "manual";
     let title = "Ready to track";
     let desc = state.statusMessage || "Click Track Opens to enable email tracking for this message.";
-    let iconName = "mail";
+    let iconName = "mailbox";
     let actionText = "Track Opens";
     let actionVisible = true;
     let actionDisabled = false;
@@ -509,6 +823,12 @@
       desc = conflict;
       iconName = "alert";
       actionVisible = false;
+    } else if (state.sendIntercepted && state.record && opensEnabled) {
+      mode = "enabled";
+      title = "Ready to send";
+      desc = "Click Send again to send with tracking.";
+      iconName = "check";
+      actionVisible = false;
     } else if (state.record && opensEnabled) {
       mode = "enabled";
       title = "Tracking Enabled";
@@ -519,21 +839,21 @@
       mode = "off";
       title = "Tracking is off";
       desc = "Tracking is paused for new messages. Turn it on to track this one.";
-      iconName = "mail";
+      iconName = "mailbox";
       actionText = "Track Opens";
       actionVisible = true;
     } else if (!opensEnabled) {
       mode = "manual";
       title = "Ready to track";
       desc = state.statusMessage || "Click to enable email tracking";
-      iconName = "mail";
+      iconName = "mailbox";
       actionText = "Track Opens";
       actionVisible = true;
     } else {
       mode = "manual";
       title = "Ready to track";
       desc = state.statusMessage || "Add a recipient to prepare tracking.";
-      iconName = "mail";
+      iconName = "mailbox";
       actionVisible = false;
     }
     state.bar.dataset.state = mode;
@@ -542,13 +862,14 @@
       state.barRenderKey = renderKey;
       const spin = document.createElement("span");
       if (mode === "preparing") spin.className = "mv-spin";
-      spin.appendChild(svgIcon(iconName, mode === "preparing" ? 14 : 16));
+      spin.appendChild(svgIcon(iconName, mode === "preparing" ? 18 : 22));
       state.stateIcon.replaceChildren(spin);
     }
     state.stateTitle.textContent = title;
     state.stateDesc.textContent = desc;
     const isManual = manualMode();
-    const showBar = isManual || mode === "error";
+    if (state.opensPill) state.opensPill.style.display = "";
+    const showBar = isManual || mode === "error" || Boolean(state.sendIntercepted);
     state.bar.style.display = showBar ? "" : "none";
     state.bar.dataset.manual = String(isManual);
     if (isManual && state.stateActions) {
@@ -560,20 +881,15 @@
       if (state.stateAction && state.stateActions.contains(state.linksPill)) {
         state.stateActions.insertBefore(state.stateAction, state.linksPill);
       }
-    } else if (state.templateRow) {
+    } else if (state.controlsRow) {
       if (state.bestButton) state.bestButton.classList.remove("mail-view-best-barbtn");
-      const anchorNode = state.templateMenu || null;
-      if (state.linksPill && state.linksPill.parentElement !== state.templateRow) {
-        if (anchorNode) state.templateRow.insertBefore(state.linksPill, anchorNode); else state.templateRow.appendChild(state.linksPill);
-      }
-      if (state.bestButton && state.bestButton.parentElement !== state.templateRow) {
-        if (anchorNode) state.templateRow.insertBefore(state.bestButton, anchorNode); else state.templateRow.appendChild(state.bestButton);
-      }
+      if (state.linksPill && state.linksPill.parentElement !== state.controlsRow) state.controlsRow.appendChild(state.linksPill);
+      if (state.bestButton && state.bestButton.parentElement !== state.controlsRow) state.controlsRow.appendChild(state.bestButton);
     }
     state.stateAction.hidden = !actionVisible;
     state.stateAction.disabled = actionDisabled;
     if (!state.stateActionLabel || state.stateActionLabel.textContent !== actionText) {
-      state.stateAction.replaceChildren(svgIcon("check", 14), document.createTextNode(actionText));
+      state.stateAction.replaceChildren(svgIcon("check", 16), document.createTextNode(actionText));
       state.stateActionLabel = state.stateAction.childNodes[1] || state.stateActionLabel;
     }
     fitComposeFooter(state);
@@ -602,7 +918,8 @@
     if (currentDetails(state).recipients.length) {
       prepareRecord(state).catch(() => {});
     } else {
-      setStatus(state, "Tracking on. Add a recipient to prepare tracking.");
+      clearStatus(state);
+      renderComposeUI(state);
     }
   }
 
@@ -618,6 +935,8 @@
             state.preparedDetails = null;
             state.preparedRecipients = null;
             state.recordedLinks = [];
+            state.prepareFailed = false;
+            state.sendIntercepted = false;
             clearStatus(state);
           }
         }
@@ -688,99 +1007,6 @@
     } catch (_) {}
   }
 
-  async function loadSharedTemplates() {
-    if (sharedTemplates) return sharedTemplates;
-    if (!sharedTemplatesPromise) {
-      sharedTemplatesPromise = (async () => {
-        try {
-          const response = await messageRuntime(GET_TEMPLATES_MESSAGE);
-          sharedTemplates = response?.ok && Array.isArray(response.data?.templates) ? response.data.templates : [];
-        } catch (_) {
-          sharedTemplates = [];
-        }
-        sharedTemplatesPromise = null;
-        return sharedTemplates;
-      })();
-    }
-    return sharedTemplatesPromise;
-  }
-
-  function stripHtmlText(html) {
-    const div = document.createElement("div");
-    div.innerHTML = String(html || "");
-    return (div.textContent || "").replace(/\s+/g, " ").trim();
-  }
-
-  function renderTemplateMenu(state) {
-    const query = cleanText(state.templateSearch.value, 120).toLowerCase();
-    const list = state.templateListEl;
-    list.replaceChildren();
-    const templates = (sharedTemplates || []).filter(template =>
-      template && typeof template.name === "string" &&
-      (!query || template.name.toLowerCase().includes(query) || String(template.subject || "").toLowerCase().includes(query)));
-    if (!templates.length) {
-      const empty = el("div", "mail-view-template-empty");
-      const iconName = query ? "search" : "file";
-      empty.appendChild(svgIcon(iconName, 32));
-      const emptyTitle = el("div", "mail-view-template-empty-title");
-      emptyTitle.textContent = query
-        ? 'No results for "' + query.slice(0, 30) + '"'
-        : "No templates found";
-      const emptySub = el("div", "mail-view-template-empty-sub");
-      emptySub.textContent = query ? "Try a different search term" : "Create templates in the Mail View panel.";
-      empty.append(emptyTitle, emptySub);
-      list.append(empty);
-      return;
-    }
-    for (const template of templates) {
-      const item = el("button", "mail-view-template-item");
-      item.type = "button";
-      const iconBox = el("span", "mail-view-template-item-icon");
-      const mailSpan = svgIcon("mail", 16);
-      iconBox.appendChild(mailSpan);
-      const textBox = el("span", "mail-view-template-item-text");
-      const name = el("span", "mail-view-template-item-name", template.name);
-      const subj = el("span", "mail-view-template-item-subject", template.subject ? String(template.subject).trim() : "No subject");
-      textBox.append(name, subj);
-      const previewSource = template.bodyHtml ? stripHtmlText(template.bodyHtml) : String(template.bodyText || "");
-      const preview = previewSource.slice(0, 50) + (previewSource.length > 50 ? "..." : "");
-      textBox.append(el("span", "mail-view-template-item-preview", preview || "No content"));
-      item.append(iconBox, textBox);
-      item.addEventListener("click", () => applyTemplate(state, template));
-      list.append(item);
-    }
-  }
-
-  function closeTemplateMenu(state) {
-    state.templateMenu.hidden = true;
-    state.templatesButton.dataset.open = "false";
-  }
-
-  async function toggleTemplateMenu(state) {
-    const opening = state.templateMenu.hidden;
-    state.templateMenu.hidden = !opening;
-    state.templatesButton.dataset.open = String(opening);
-    if (!opening) return;
-    closeBestTimePopup(state);
-    sharedTemplates = null;
-    state.templateListEl.replaceChildren(el("div", "mail-view-template-empty", "Loading templates..."));
-    await loadSharedTemplates();
-    renderTemplateMenu(state);
-    state.templateSearch.focus();
-  }
-
-  function subjectInputFor(state) {
-    return state.root.querySelector('input[name="subjectbox"], input[name="subject"]');
-  }
-
-  function setSubjectValue(state, value) {
-    const input = subjectInputFor(state);
-    if (!input) return;
-    input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
   function resetPreparedRecord(state) {
     restoreLinkRewrites(state);
     state.record = null;
@@ -789,97 +1015,15 @@
     state.recordedLinks = [];
   }
 
-  async function openPanelSection(state, section) {
+  async function openPanelSection(state) {
     try {
-      const response = await messageRuntime(OPEN_PANEL_MESSAGE, { section });
+      const response = await messageRuntime(OPEN_PANEL_MESSAGE);
       if (!response?.ok) throw new Error(response?.error || "Could not open the panel.");
       return true;
     } catch (error) {
-      setStatus(state, (error?.message || "Could not open the side panel.") + " Use the Mail View toolbar icon to open it.", true);
+      setStatus(state, (error?.message || "Could not open the side panel.") + " Use the Mail Receipts toolbar icon to open it.", true);
       return false;
     }
-  }
-
-  function applyTemplate(state, template) {
-    const editor = state.editor;
-    if (!state.templateSnapshot) {
-      state.templateSnapshot = {
-        subject: subjectInputFor(state)?.value || "",
-        bodyHtml: editor.innerHTML
-      };
-    }
-    resetPreparedRecord(state);
-    if (typeof template.subject === "string" && template.subject) {
-      setSubjectValue(state, template.subject);
-    }
-    if (typeof template.bodyHtml === "string" && template.bodyHtml) {
-      editor.innerHTML = template.bodyHtml;
-    } else if (typeof template.bodyText === "string" && template.bodyText) {
-      editor.replaceChildren();
-      for (const chunk of template.bodyText.split(/\n{2,}/)) {
-        const para = document.createElement("p");
-        chunk.split("\n").forEach((line, index) => {
-          if (index) para.append(document.createElement("br"));
-          para.append(document.createTextNode(line));
-        });
-        editor.append(para);
-      }
-    }
-    editor.dispatchEvent(new Event("input", { bubbles: true }));
-    closeTemplateMenu(state);
-    showTemplateBanner(state, template);
-    clearStatus(state);
-    setStatus(state, 'Template "' + template.name + '" applied.');
-    renderComposeUI(state);
-  }
-
-  function showTemplateBanner(state, template) {
-    const banner = state.templateBanner;
-    banner.replaceChildren();
-    const inner = el("div", "mail-view-template-banner-inner");
-    const info = el("div", "mail-view-template-banner-info");
-    const iconBox = el("span", "mail-view-template-banner-icon");
-    iconBox.appendChild(svgIcon("home", 16));
-    const texts = el("span", "mail-view-template-banner-text");
-    texts.append(
-      el("span", "mail-view-template-banner-label", "Email Template"),
-      el("span", "mail-view-template-banner-name", template.name)
-    );
-    info.append(iconBox, texts);
-    const actions = el("span", "mail-view-template-banner-actions");
-    const editBtn = el("button", "mail-view-template-banner-btn mail-view-template-banner-btn-primary");
-    editBtn.type = "button";
-    editBtn.append(svgIcon("edit", 12), document.createTextNode("Edit"));
-    editBtn.addEventListener("click", () => { void openPanelSection(state, "templates"); });
-    const clearBtn = el("button", "mail-view-template-banner-btn");
-    clearBtn.type = "button";
-    clearBtn.title = "Remove template";
-    clearBtn.setAttribute("aria-label", "Remove template " + template.name);
-    clearBtn.appendChild(svgIcon("x", 12));
-    clearBtn.addEventListener("click", () => removeTemplate(state));
-    actions.append(editBtn, clearBtn);
-    inner.append(info, actions);
-    banner.append(inner);
-    banner.hidden = false;
-  }
-
-  function hideTemplateBanner(state) {
-    state.templateBanner.hidden = true;
-    state.templateBanner.replaceChildren();
-  }
-
-  function removeTemplate(state) {
-    const snapshot = state.templateSnapshot;
-    state.templateSnapshot = null;
-    hideTemplateBanner(state);
-    if (!snapshot) return;
-    resetPreparedRecord(state);
-    setSubjectValue(state, snapshot.subject);
-    state.editor.innerHTML = snapshot.bodyHtml;
-    state.editor.dispatchEvent(new Event("input", { bubbles: true }));
-    clearStatus(state);
-    setStatus(state, "Template removed.");
-    if (state.checkbox.checked) schedulePrepare(state);
   }
 
   function sameStringSet(a, b) {
@@ -898,23 +1042,26 @@
     const linksChanged = !sameStringSet(currentLinks, state.recordedLinks || []);
     if (!recipientsChanged && !linksChanged) return false;
     resetPreparedRecord(state);
+    state.sendIntercepted = false;
     clearStatus(state);
     setStatus(state, "Message changed. Updating tracking...");
     schedulePrepare(state);
     return true;
   }
 
-  function schedulePrepare(state) {
+  function schedulePrepare(state, force) {
     clearTimeout(state.prepareTimer);
     state.prepareTimer = setTimeout(() => {
       if (!state.checkbox.checked) return;
+      if (state.prepareFailed && !force) return;
       if (state.record && checkPreparedStaleness(state)) return;
-      prepareRecord(state).catch(() => {});
+      prepareRecord(state, force).catch(() => {});
     }, PREPARE_DEBOUNCE_MS);
   }
 
-  async function prepareRecord(state) {
+  async function prepareRecord(state, force) {
     if (!state.checkbox.checked) return null;
+    if (state.prepareFailed && !force && !state.sendIntercepted) return null;
     if (globalIsOff()) {
       setStatus(state, "Tracking is off.");
       return null;
@@ -923,7 +1070,10 @@
     if (state.preparePromise) return state.preparePromise;
     const details = currentDetails(state);
     if (!details.recipients.length) {
-      setStatus(state, "Please add a recipient email first.", true, "Recipient Required");
+      // Fresh or emptied drafts wait quietly. This is not an error state.
+      state.prepareFailed = false;
+      clearStatus(state);
+      renderComposeUI(state);
       return null;
     }
     const links = effectiveLinkTracking(state) ? collectLinks(state) : [];
@@ -949,10 +1099,12 @@
           ? returnedLinks.filter(link => link && typeof link.url === "string").map(link => link.url)
           : links.slice();
         applyLinkRewrites(state, returnedLinks);
+        state.prepareFailed = false;
         clearStatus(state);
         return state.record;
       })
       .catch(error => {
+        state.prepareFailed = true;
         setStatus(state, error?.message || "Could not prepare tracking.", true);
         throw error;
       })
@@ -967,7 +1119,8 @@
   function clearOwnPixel(state) {
     state.editor.querySelectorAll("." + PIXEL_CLASS).forEach(pixel => pixel.remove());
     restoreLinkRewrites(state);
-    state.editor.dispatchEvent(new Event("input", { bubbles: true }));
+    noteOwnEditorMutation(state);
+    dispatchEditorInput(state, true);
   }
 
   function insertOwnPixel(state) {
@@ -985,8 +1138,11 @@
     pixel.setAttribute("aria-hidden", "true");
     pixel.setAttribute("role", "presentation");
     pixel.style.cssText = "border:0;width:1px;height:1px;opacity:0;overflow:hidden;vertical-align:top";
-    state.editor.appendChild(pixel);
-    state.editor.dispatchEvent(new Event("input", { bubbles: true }));
+    const protectedNode = firstProtectedChild(state.editor);
+    if (protectedNode && protectedNode.parentNode === state.editor) state.editor.insertBefore(pixel, protectedNode);
+    else state.editor.appendChild(pixel);
+    noteOwnEditorMutation(state);
+    dispatchEditorInput(state, true);
     return true;
   }
 
@@ -1000,9 +1156,10 @@
         setStatus(state, conflict, true);
         return;
       }
+      state.prepareFailed = false;
       clearStatus(state);
       renderComposeUI(state);
-      prepareRecord(state).catch(() => {});
+      prepareRecord(state, true).catch(() => {});
     } else {
       const inFlight = pendingSends.some(send => send.state === state && !send.done && !send.undone);
       if (inFlight) {
@@ -1015,6 +1172,8 @@
       state.preparedDetails = null;
       state.preparedRecipients = null;
       state.recordedLinks = [];
+      state.prepareFailed = false;
+      state.sendIntercepted = false;
       clearStatus(state);
       renderComposeUI(state);
     }
@@ -1064,8 +1223,9 @@
       return;
     }
     if (state.checkbox.checked && !state.record) {
+      state.prepareFailed = false;
       clearStatus(state);
-      prepareRecord(state).catch(() => {});
+      prepareRecord(state, true).catch(() => {});
       return;
     }
     state.checkbox.checked = true;
@@ -1155,23 +1315,27 @@
   function findTimeInput(scope) {
     const inputs = Array.from(scope.querySelectorAll("input")).filter(input => visible(input) && input.type !== "hidden" && input.type !== "search");
     if (!inputs.length) return null;
-    const byLabel = inputs.find(input => /time/i.test([input.getAttribute("aria-label"), input.getAttribute("placeholder"), input.title].filter(Boolean).join(" ")));
-    if (byLabel) return byLabel;
-    const byValue = inputs.find(input => /\d{1,2}[:.]\d{2}/.test(String(input.value || "")));
-    if (byValue) return byValue;
-    const byType = inputs.find(input => input.type === "time" || /time/i.test(input.name || ""));
-    if (byType) return byType;
-    return inputs[inputs.length - 1];
+    if (inputs.length === 1) return inputs[0];
+    const labeled = inputs.filter(input => /time/i.test([input.getAttribute("aria-label"), input.getAttribute("placeholder"), input.title, input.name].filter(Boolean).join(" ")));
+    if (labeled.length === 1) return labeled[0];
+    if (labeled.length > 1) return null;
+    const byValue = inputs.filter(input => /\d{1,2}[:.]\d{2}/.test(String(input.value || "")));
+    if (byValue.length === 1) return byValue[0];
+    if (byValue.length > 1) return null;
+    const byType = inputs.filter(input => input.type === "time");
+    if (byType.length === 1) return byType[0];
+    return null;
   }
 
   function findMonthButton(scope, forward) {
     const buttons = Array.from(scope.querySelectorAll('button, [role="button"]')).filter(visible);
     const pattern = forward ? /next month/i : /(previous|prev) month/i;
-    const labeled = buttons.find(button => pattern.test([button.getAttribute("aria-label"), button.getAttribute("data-tooltip"), button.title].filter(Boolean).join(" ")));
-    if (labeled) return labeled;
-    const chevrons = buttons.filter(button => ["›", "»", ">", "‹", "«", "<"].includes(cleanText(button.innerText || button.textContent, 10)));
-    if (forward) return chevrons[chevrons.length - 1] || null;
-    return chevrons[0] || null;
+    const labeled = buttons.filter(button => pattern.test([button.getAttribute("aria-label"), button.getAttribute("data-tooltip"), button.title].filter(Boolean).join(" ")));
+    if (labeled.length === 1) return labeled[0];
+    if (labeled.length > 1) return null;
+    const chevrons = buttons.filter(button => ["\u203a", "\u00bb", ">", "\u2039", "\u00ab", "<"].includes(cleanText(button.innerText || button.textContent, 10)));
+    if (chevrons.length === 2) return forward ? chevrons[1] : chevrons[0];
+    return null;
   }
 
   function findDayCell(scope, day) {
@@ -1208,42 +1372,166 @@
     return true;
   }
 
+  function scheduleScopeOf(element) {
+    if (!element) return null;
+    const menu = element.closest('[role="menu"]');
+    if (menu) return menu;
+    return element.closest('[role="dialog"]') || element;
+  }
+
+  function tagScheduleScope(state, element) {
+    const scope = scheduleScopeOf(element);
+    if (!scope || !state) return null;
+    scope.dataset.mailViewDraftKey = state.draftKey;
+    scope.setAttribute("data-mail-view-draft-key", state.draftKey);
+    // Also tag the element itself when it differs, so confirm clicks resolve even
+    // if Gmail re-parents the button outside the dialog node we found.
+    if (element !== scope && element.dataset) element.dataset.mailViewDraftKey = state.draftKey;
+    return scope;
+  }
+
+  function awaitingStates() {
+    const now = Date.now();
+    return Array.from(liveStates).filter(state =>
+      state.root.isConnected && state.awaitingScheduleAt && now - state.awaitingScheduleAt < 30000);
+  }
+
+  function pruneAwaitingSchedules() {
+    const now = Date.now();
+    for (const state of liveStates) {
+      if (state.awaitingScheduleAt && now - state.awaitingScheduleAt >= 30000) state.awaitingScheduleAt = null;
+    }
+  }
+
+  function resolveScheduleState(element) {
+    if (!element) return null;
+    const tagged = element.closest ? element.closest("[data-mail-view-draft-key]") : null;
+    if (tagged) {
+      const key = tagged.getAttribute("data-mail-view-draft-key") || tagged.dataset.mailViewDraftKey;
+      const state = liveByDraftKey.get(key);
+      if (state && state.root.isConnected) return state;
+      return null;
+    }
+    for (const state of liveStates) {
+      if (state.root.isConnected && state.root.contains(element)) return state;
+    }
+    const awaiting = awaitingStates();
+    if (awaiting.length === 1) {
+      const scope = scheduleScopeOf(element);
+      if (scope && visible(scope)) {
+        tagScheduleScope(awaiting[0], element);
+        return awaiting[0];
+      }
+    }
+    return null;
+  }
+
+  function showScheduleNotice(element, state, message) {
+    const scope = scheduleScopeOf(element) || element;
+    if (scope && scope.isConnected && typeof scope.appendChild === "function") {
+      let notice = scope.querySelector(".mail-view-schedule-notice");
+      if (!notice) {
+        notice = document.createElement("div");
+        notice.className = "mail-view-schedule-notice";
+        notice.setAttribute("role", "alert");
+        notice.style.cssText = "margin:8px 12px;padding:12px 16px;background:var(--mv-error-container,#93000a);border:none;border-radius:28px;color:var(--mv-on-error-container,#ffdad6);font-size:12px;line-height:1.4";
+        scope.appendChild(notice);
+      }
+      notice.textContent = message;
+    }
+    if (state) setStatus(state, message, true);
+  }
+
+  function verifyPickerDisplays(scope, year, month, day, hour, minute) {
+    if (!scope) return false;
+    const text = cleanText(scope.innerText || scope.textContent, 800);
+    const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+    const hm = text.match(new RegExp("(" + monthNames.join("|") + ")\\s+(\\d{4})", "i"));
+    if (hm) {
+      const shownMonth = monthNames.findIndex(n => n.toLowerCase() === hm[1].toLowerCase()) + 1;
+      if (shownMonth !== month || Number(hm[2]) !== year) return false;
+    }
+    const selected = scope.querySelector('[aria-selected="true"], [data-selected="true"]');
+    if (!selected) return false;
+    if (cleanText(selected.innerText || selected.textContent, 20) !== String(day)) return false;
+    const timeInput = findTimeInput(scope);
+    if (!timeInput) return false;
+    const parsed = parseTimeText(timeInput.value);
+    if (!parsed) return false;
+    return parsed.hour === hour && parsed.minute === minute;
+  }
+
   async function triggerGmailScheduleSend(state, suggestion) {
     const trigger = findScheduleTrigger(state);
     if (!trigger) return false;
+    const parts = String(suggestion.date || "").split("-").map(Number);
+    if (parts.length !== 3 || parts.some(value => !Number.isFinite(value))) return false;
+    const hour = Math.max(0, Math.min(23, Math.trunc(Number(suggestion.hour) || 0)));
+    const minute = Math.max(0, Math.min(59, Math.trunc(Number(suggestion.minute) || 0)));
+    state.awaitingScheduleAt = Date.now();
     simulateClick(trigger);
     const item = await waitFor(() => {
-      return findByText(document, '[role="menuitem"], [role="option"], [role="button"], button', /^\s*schedule send\s*$/i);
+      const found = findByText(document, '[role="menuitem"], [role="option"], [role="button"], button', /^\s*schedule send\s*$/i);
+      return found && resolveScheduleState(found) === state ? found : (found && awaitingStates().length === 1 && awaitingStates()[0] === state ? (tagScheduleScope(state, found), found) : null);
     }, 3000);
-    if (item) simulateClick(item);
-    const next = await waitFor(() => findQuickMenu() || findDatePicker(), 3000);
+    if (!item) return false;
+    tagScheduleScope(state, item);
+    simulateClick(item);
+    const next = await waitFor(() => {
+      const menu = findQuickMenu();
+      if (menu) {
+        const resolved = resolveScheduleState(menu);
+        if (resolved === state) return menu;
+        if (!resolved && awaitingStates().length === 1 && awaitingStates()[0] === state) { tagScheduleScope(state, menu); return menu; }
+        return null;
+      }
+      const picker = findDatePicker();
+      if (picker) {
+        const resolved = resolveScheduleState(picker);
+        if (resolved === state) return picker;
+        if (!resolved && awaitingStates().length === 1 && awaitingStates()[0] === state) { tagScheduleScope(state, picker); return picker; }
+      }
+      return null;
+    }, 3000);
     if (!next) return false;
     let picker = null;
     if (next.getAttribute && next.getAttribute("role") === "menu") {
-      const quickItems = Array.from(next.querySelectorAll('[role="menuitem"], [role="button"], button'))
-        .filter(element => visible(element) && !element.classList.contains("AM"));
-      const pickItem = quickItems.find(element => /pick date/i.test(cleanText(element.innerText || element.textContent, 120))) ||
-        Array.from(next.querySelectorAll(".AM")).find(element => visible(element)) ||
-        quickItems[quickItems.length - 1];
-      if (!pickItem) return false;
+      tagScheduleScope(state, next);
+      const pickItem = findByText(next, '[role="menuitem"], [role="option"], [role="button"], button', /pick date/i);
+      if (!pickItem) {
+        showScheduleNotice(next, state, "Mail Receipts could not find Gmail's recognized Pick date & time option. Schedule was not changed.");
+        return false;
+      }
       simulateClick(pickItem);
-      picker = await waitFor(() => findDatePicker(), 3000);
+      picker = await waitFor(() => {
+        const foundPicker = findDatePicker();
+        if (!foundPicker) return null;
+        const resolved = resolveScheduleState(foundPicker);
+        if (resolved === state) return foundPicker;
+        if (!resolved && awaitingStates().length === 1 && awaitingStates()[0] === state) { tagScheduleScope(state, foundPicker); return foundPicker; }
+        return null;
+      }, 3000);
       if (!picker) return false;
     } else {
       picker = next;
     }
-    const parts = String(suggestion.date || "").split("-").map(Number);
-    if (parts.length !== 3 || parts.some(value => !Number.isFinite(value))) return false;
-    const ok = await selectCalendarDate(picker, parts[0], parts[1], parts[2]);
-    if (!ok) return false;
+    tagScheduleScope(state, picker);
+    const okDate = await selectCalendarDate(picker, parts[0], parts[1], parts[2]);
+    if (!okDate) return false;
     await new Promise(resolve => setTimeout(resolve, 220));
     const timeInput = findTimeInput(picker);
     if (!timeInput) return false;
-    const hour = Math.max(0, Math.min(23, Math.trunc(Number(suggestion.hour) || 0)));
-    const minute = Math.max(0, Math.min(59, Math.trunc(Number(suggestion.minute) || 0)));
     const suffix = hour < 12 ? "AM" : "PM";
     const displayHour = hour % 12 === 0 ? 12 : hour % 12;
     fillInput(timeInput, displayHour + ":" + String(minute).padStart(2, "0") + " " + suffix);
+    await new Promise(resolve => setTimeout(resolve, 120));
+    if (!verifyPickerDisplays(picker, parts[0], parts[1], parts[2], hour, minute)) {
+      showScheduleNotice(picker, state, "Mail Receipts could not verify the date and time shown in Gmail's picker. Nothing was scheduled.");
+      return false;
+    }
+    const when = new Date(parts[0], parts[1] - 1, parts[2], hour, minute, 0, 0);
+    state.pendingScheduleExpectation = when.toISOString();
+    state.pendingScheduledAt = when.toISOString();
     return true;
   }
 
@@ -1318,7 +1606,6 @@
 
   function openBestTimePopup(state, anchor) {
     if (state.bestPopup) { closeBestTimePopup(state); return; }
-    closeTemplateMenu(state);
     addStyle();
     const backdrop = el("div", "mail-view-best-backdrop");
     backdrop.style.background = "rgba(0,0,0,0.4)";
@@ -1345,13 +1632,13 @@
     const helpBtn = el("button", "mail-view-cal-help", "?"); helpBtn.type = "button"; helpBtn.setAttribute("aria-label", "Calendar help");
     const closeBtn = el("button", "mail-view-best-close");
     closeBtn.type = "button"; closeBtn.setAttribute("aria-label", "Close Best Time");
-    closeBtn.appendChild(svgIcon("x", 13));
+    closeBtn.appendChild(svgIcon("x", 16));
     closeBtn.addEventListener("click", () => closeBestTimePopup(state));
     head.append(title, todayBtn, prevWeek, monthLabel, nextWeek, prevMonth, nextMonth, spacer, trend, sentChip, schedChip, helpBtn, closeBtn);
 
     const legend = el("div", "mail-view-cal-legend");
     legend.hidden = true;
-    legend.textContent = "Amber outline marks suggested or historically busy slots. Indigo chip counts sent mail that week. Purple chip counts scheduled mail. Click a future slot, then Schedule. Historical highlighting comes only from recorded opens.";
+    legend.textContent = "Outlined slots are suggested or historically busy. The light chip counts sent mail that week, the dark chip counts scheduled mail. Click a future slot, then Schedule. Historical highlighting comes only from recorded opens.";
     helpBtn.addEventListener("click", () => { legend.hidden = !legend.hidden; });
 
     const sub = el("div", "mail-view-cal-sub", "Loading your sending pattern...");
@@ -1365,7 +1652,7 @@
     const foot = el("div", "mail-view-cal-foot");
     const chosenEl = el("span", "mail-view-cal-chosen", "Select a future time slot");
     const dashBtn = el("button", "mail-view-cal-navbtn", "Open Dashboard"); dashBtn.type = "button";
-    dashBtn.addEventListener("click", event => { event.preventDefault(); void openPanelSection(state, "dashboard"); });
+    dashBtn.addEventListener("click", event => { event.preventDefault(); void openPanelSection(state); });
     const scheduleBtn = el("button", "mail-view-cal-schedule-btn", "Schedule");
     scheduleBtn.type = "button"; scheduleBtn.disabled = true;
     foot.append(chosenEl, dashBtn, scheduleBtn);
@@ -1412,8 +1699,8 @@
       trend.hidden = !(data.source === "history");
       const historical = data.source === "history";
       sub.textContent = historical
-        ? "Based on " + (data.sampleSize || 0) + " recorded opens. Amber slots are the hours your recipients opened most."
-        : "No historical pattern yet. Amber slots are suggested weekday morning slots, not based on recorded opens.";
+        ? "Based on " + (data.sampleSize || 0) + " recorded opens. Outlined slots are the hours your recipients opened most."
+        : "No historical pattern yet. Outlined slots are suggested weekday morning slots, not based on recorded opens.";
       state.bestCalendarSource = data.source || "fallback";
 
       const combos = Array.isArray(data.combos) ? data.combos : (Array.isArray(data.bestCombos) ? data.bestCombos : []);
@@ -1452,7 +1739,7 @@
             btn.type = "button";
             btn.dataset.date = day.date; btn.dataset.hour = String(hour);
             if (sug || isCombo) { btn.dataset.suggested = "true"; }
-            if (historical && isCombo) btn.style.background = "#fef3c7";
+            if (historical && isCombo) btn.style.background = "";
             if (selected && selected.date === day.date && selected.hour === hour) btn.dataset.selected = "true";
             const parts = [];
             if (schedN) parts.push("Sched " + schedN);
@@ -1525,7 +1812,7 @@
 
     void loadWeek(calDateStr(weekStart)).catch(error => {
       if (state.bestPopup !== popup) return;
-      sub.textContent = "Best Time calendar is unavailable right now. Check your service connection in the Mail View panel.";
+      sub.textContent = "Best Time calendar is unavailable right now. Check your service connection in the Mail Receipts panel.";
       statusEl.textContent = error?.message || "Could not load Best Time calendar.";
       statusEl.classList.add("mail-view-best-status-error");
     });
@@ -1537,19 +1824,18 @@
     const input = document.createElement("input");
     input.type = "checkbox";
     input.setAttribute("aria-label", kind === "opens" ? "Track opens for this message" : "Track link clicks for this message");
+    input.setAttribute("role", "switch");
     label.appendChild(input);
     if (kind === "opens") {
       label.appendChild(el("span", "mv-dot"));
+      const mailboxIcon = svgIcon("mailbox", 20);
+      mailboxIcon.classList.add("mv-opens-icon");
+      label.appendChild(mailboxIcon);
     } else {
-      const iconSpan = svgIcon("link", 12);
+      const iconSpan = svgIcon("link", 20);
       label.appendChild(iconSpan);
     }
     label.appendChild(el("span", "", kind === "opens" ? "Track Opens" : "Track Links"));
-    const switchSpan = el("span", "mv-switch");
-    const slider = el("span", "mv-slider");
-    slider.appendChild(el("span", "mv-knob"));
-    switchSpan.appendChild(slider);
-    label.appendChild(switchSpan);
     if (kind === "opens") {
       state.checkbox = input;
       state.opensPill = label;
@@ -1566,49 +1852,35 @@
     return label;
   }
 
-  function insertionPoint(sendButton, root) {
-    let anchor = sendButton.parentElement;
-    let guard = 0;
-    while (anchor && anchor !== root && guard < 8) {
-      guard += 1;
-      const parent = anchor.parentElement;
-      if (!parent) break;
-      let disp = "";
-      let parentDisp = "";
-      try { disp = getComputedStyle(anchor).display; parentDisp = getComputedStyle(parent).display; } catch (_) { break; }
-      const blockLike = value => value === "block" || value === "flex" || value === "grid";
-      if (blockLike(disp) && blockLike(parentDisp)) break;
-      anchor = parent;
-    }
-    if (anchor && anchor.parentElement && anchor !== root) {
-      return { parent: anchor.parentElement, before: anchor };
-    }
-    return { parent: sendButton.parentElement, before: sendButton };
-  }
-
   function addControl(root, editor, sendButton) {
-    if (root.querySelector("." + CONTROL_CLASS)) return statesByRoot.get(root) || null;
+    const existingState = statesByRoot.get(root);
+    if (existingState && existingState.wrapper.isConnected) return existingState;
+    root.querySelectorAll(".mail-view-controls-row").forEach((row) => row.remove());
+    if (root.querySelector("." + CONTROL_CLASS)) {
+      const orphan = root.querySelector("." + CONTROL_CLASS);
+      if (orphan.isConnected && !existingState) {
+        // A wrapper exists without a live state (Gmail cloned the footer).
+        // Remove the orphan row so exactly one row is mounted by this state.
+        const host = orphan.closest("tr.mail-view-compose-table-row");
+        if (host) host.remove(); else orphan.remove();
+      }
+    }
+    if (!sendButton || !sendButton.isConnected || editor.contains(sendButton)) return null;
+    // Preflight mount resolution on a temporary state shape: if no safe host
+    // exists, inject nothing.
+    const preflight = { root, editor, sendButton, wrapper: document.createElement("div") };
+    if (!resolveMount(preflight)) return null;
     addStyle();
 
     const wrapper = el("div", CONTROL_CLASS + " mail-view-compose-ui");
-    const templateRow = el("div", "mail-view-template-row");
-
-    const templatesButton = el("button", "mail-view-template-btn");
-    templatesButton.type = "button";
-    templatesButton.dataset.open = "false";
-    templatesButton.append(svgIcon("file", 14), el("span", "", "Use Template"));
-    const chevron = svgIcon("chevron", 12);
-    chevron.className = "mail-view-icon mail-view-chevron";
-    templatesButton.appendChild(chevron);
-    templateRow.appendChild(templatesButton);
+    const controlsRow = el("div", "mail-view-controls-row");
 
     const state = {
       root,
       editor,
       sendButton,
       wrapper,
-      templateRow,
-      templatesButton,
+      controlsRow,
       record: null,
       preparedDetails: null,
       preparedRecipients: null,
@@ -1618,7 +1890,20 @@
       lastSend: null,
       presenceNotice: null,
       linkRewrites: [],
-      templateSnapshot: null,
+      draftKey: "mv-draft-" + (++draftCounter) + "-" + Date.now(),
+      prepareFailed: false,
+      sendIntercepted: false,
+      suppressInputCount: 0,
+      ownMutationGuardUntil: 0,
+      fitter: null,
+      tableHost: null,
+      mountInfo: null,
+      inlineHost: null,
+      inlineBaseHeight: 0,
+      awaitingScheduleAt: null,
+      pendingScheduleExpectation: null,
+      scopedInputBindings: [],
+      editorInputHandler: null,
       userToggled: false,
       linkOverride: null,
       linkProgrammatic: false,
@@ -1639,11 +1924,13 @@
 
     const opensPill = makePill(state, "opens");
     const linksPill = makePill(state, "links");
-    templateRow.append(opensPill, linksPill);
+    controlsRow.append(opensPill, linksPill);
 
     const bestButton = el("button", "mail-view-best-pill");
     bestButton.type = "button";
-    bestButton.append(svgIcon("calendar", 12), document.createTextNode("Best Time"));
+    bestButton.setAttribute("aria-label", "Best Time");
+    bestButton.title = "Best Time";
+    bestButton.append(svgIcon("calendar", 20), el("span", "mail-view-best-label", "Best Time"));
     bestButton.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
@@ -1651,41 +1938,7 @@
       openBestTimePopup(state, bestButton);
     });
     state.bestButton = bestButton;
-    templateRow.appendChild(bestButton);
-
-    const templateMenu = el("div", "mail-view-template-menu");
-    templateMenu.hidden = true;
-    const templateHead = el("div", "mail-view-template-head");
-    templateHead.appendChild(el("div", "mail-view-template-head-title", "Select a Template"));
-    const searchWrap = el("div", "mail-view-template-search-wrap");
-    searchWrap.appendChild(svgIcon("search", 14));
-    const templateSearch = el("input", "mail-view-template-search");
-    templateSearch.type = "search";
-    templateSearch.placeholder = "Search templates...";
-    templateSearch.setAttribute("aria-label", "Search templates");
-    searchWrap.appendChild(templateSearch);
-    templateHead.appendChild(searchWrap);
-    const templateListEl = el("div", "mail-view-template-list");
-    const templateFoot = el("div", "mail-view-template-foot");
-    const createBtn = el("button", "mail-view-template-create");
-    createBtn.type = "button";
-    createBtn.append(svgIcon("plus", 14), document.createTextNode("Create New Template"));
-    createBtn.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      closeTemplateMenu(state);
-      void openPanelSection(state, "templates");
-    });
-    templateFoot.appendChild(createBtn);
-    templateMenu.append(templateHead, templateListEl, templateFoot);
-    state.templateMenu = templateMenu;
-    state.templateSearch = templateSearch;
-    state.templateListEl = templateListEl;
-    templateRow.appendChild(templateMenu);
-
-    const templateBanner = el("div", "mail-view-template-banner");
-    templateBanner.hidden = true;
-    state.templateBanner = templateBanner;
+    controlsRow.appendChild(bestButton);
 
     const bar = el("div", "mail-view-state-bar");
     bar.dataset.state = "manual";
@@ -1717,20 +1970,14 @@
     state.stateAction = stateAction;
     state.stateActionLabel = null;
 
-    wrapper.append(templateRow, templateBanner, bar);
+    wrapper.appendChild(bar);
     state.presenceNotice = addVendorNotice(state);
 
-    templatesButton.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      state.lastActiveAt = Date.now();
-      void toggleTemplateMenu(state);
-    });
-    templateSearch.addEventListener("input", () => renderTemplateMenu(state));
-    templateSearch.addEventListener("keydown", event => {
-      if (event.key === "Escape") closeTemplateMenu(state);
-    });
-    editor.addEventListener("input", () => onComposeInput(root));
+    state.editorInputHandler = () => {
+      if (state.suppressInputCount) return;
+      onComposeInput(state);
+    };
+    editor.addEventListener("input", state.editorInputHandler);
 
     const conflict = activeTrackerReason(state);
     if (conflict) {
@@ -1740,24 +1987,92 @@
     }
     renderComposeUI(state);
 
-    const point = insertionPoint(sendButton, root);
-    point.parent.insertBefore(wrapper, point.before);
-    renderComposeUI(state);
-
+    const mount = ensureWrapperMounted(state);
+    if (!mount) {
+      // Footer changed between preflight and mount; inject nothing.
+      return null;
+    }
+    ensureInlineOrFallback(state);
     statesByRoot.set(root, state);
     liveStates.add(state);
+    liveByDraftKey.set(state.draftKey, state);
+    bindScopedInputs(state);
+    setupFitter(state);
+    renderComposeUI(state);
     if (!conflict) maybeAutoTrack(state);
     return state;
   }
 
   function addVendorNotice(state) {
     if (state.presenceNotice) return state.presenceNotice;
-    const presence = trackerPresence();
+    const presence = trackerPresence(state.root);
     if (!presence.trackmailbox && !presence.mailsuite) return null;
     const notice = el("span", "mail-view-vendor-notice", "Other trackers on? Turn them off to avoid duplicates.");
     notice.title = "Turn off other trackers for this email to avoid duplicate tracking or a Mailtrack footer.";
-    state.templateRow.appendChild(notice);
+    if (state.bar && state.bar.parentNode === state.wrapper) state.wrapper.insertBefore(notice, state.bar);
+    else state.wrapper.appendChild(notice);
     return notice;
+  }
+
+  function bindScopedInputs(state) {
+    if (!state.scopedInputBindings) state.scopedInputBindings = [];
+    const bound = new Set(state.scopedInputBindings.map(b => b.element));
+    const candidates = state.root.querySelectorAll('input[name="subjectbox"], input[name="subject"], input[name="to"], input[name="cc"], input[name="bcc"]');
+    for (const input of candidates) {
+      if (bound.has(input)) continue;
+      const handler = () => {
+        if (state.suppressInputCount) return;
+        onComposeInput(state);
+      };
+      input.addEventListener("input", handler);
+      state.scopedInputBindings.push({ element: input, handler });
+    }
+  }
+
+  function tagPendingScheduleUI() {
+    const awaiting = awaitingStates();
+    if (awaiting.length !== 1) return;
+    const state = awaiting[0];
+    const candidates = [];
+    for (const el of document.querySelectorAll('[role="dialog"], [role="menu"]')) {
+      if (!visible(el)) continue;
+      if (el.dataset && el.getAttribute("data-mail-view-draft-key")) continue;
+      if (el.closest(".mail-view-compose-ui")) continue;
+      if (el.classList && (el.classList.contains("mail-view-calendar") || el.dataset.mailViewBestTime)) continue;
+      let insideOtherDraft = false;
+      for (const other of liveStates) {
+        if (other !== state && other.root.isConnected && other.root.contains(el)) insideOtherDraft = true;
+      }
+      if (insideOtherDraft) continue;
+      const text = cleanText(el.innerText || el.textContent, 600).toLowerCase();
+      const isPicker = Boolean(el.querySelector('[jscontroller="fgJzdd"], [role="grid"]'));
+      const isScheduleMenu = /schedule send|pick date|tomorrow|later today/.test(text);
+      if (isPicker || isScheduleMenu) candidates.push(el);
+    }
+    // Only tag when Gmail shows a single unambiguous schedule surface.
+    const roots = [...new Set(candidates.map(el => scheduleScopeOf(el)))];
+    for (const scope of roots) tagScheduleScope(state, scope);
+  }
+
+  function disposeComposeState(state) {
+    if (!state) return;
+    try { closeBestTimePopup(state); } catch (_) {}
+    clearTimeout(state.prepareTimer);
+    teardownFitter(state);
+    if (state.editor && state.editorInputHandler) {
+      try { state.editor.removeEventListener("input", state.editorInputHandler); } catch (_) {}
+    }
+    for (const binding of state.scopedInputBindings || []) {
+      try { binding.element.removeEventListener("input", binding.handler); } catch (_) {}
+    }
+    state.scopedInputBindings = [];
+    try { restoreLinkRewrites(state); } catch (_) {}
+    if (state.controlsRow) state.controlsRow.remove();
+    if (state.tableHost) { state.tableHost.remove(); state.tableHost = null; }
+    else if (state.wrapper) state.wrapper.remove();
+    liveStates.delete(state);
+    liveByDraftKey.delete(state.draftKey);
+    if (statesByRoot.get(state.root) === state) statesByRoot.delete(state.root);
   }
 
   function ensureControl(root) {
@@ -1768,16 +2083,76 @@
   }
 
   function scanComposers() {
-    for (const editor of document.querySelectorAll('.Am.Al.editable.LW-avf[contenteditable="true"], [role="textbox"][contenteditable="true"]')) {
+    pruneAwaitingSchedules();
+    tagPendingScheduleUI();
+    const editors = document.querySelectorAll('.Am.Al.editable.LW-avf[contenteditable="true"], [role="textbox"][contenteditable="true"]');
+    const seenRoots = new Set();
+    for (const editor of editors) {
       const root = composeRootFor(editor);
-      if (root) ensureControl(root);
-    }
-    for (const state of liveStates) {
-      if (!state.root.isConnected) continue;
-      const conflict = activeTrackerReason(state);
-      if (conflict && state.checkbox.checked && !state.record) {
-        state.checkbox.checked = false;
+      if (!root) continue;
+      seenRoots.add(root);
+      const existing = statesByRoot.get(root);
+      if (existing && existing.editor !== editor) {
+        disposeComposeState(existing);
+        ensureControl(root);
+        continue;
       }
+      if (!existing) { ensureControl(root); continue; }
+      if (!existing.root.isConnected) { disposeComposeState(existing); continue; }
+      // Rebind when Gmail replaces the Send button or footer.
+      const currentSend = getSendButton(root);
+      if (currentSend && currentSend !== existing.sendButton) {
+        existing.sendButton = currentSend;
+        teardownFitter(existing);
+        existing.tableHost = null;
+        const mount = ensureWrapperMounted(existing);
+        if (!mount) { disposeComposeState(existing); continue; }
+        ensureInlineOrFallback(existing);
+        setupFitter(existing);
+      } else if (!existing.wrapper.isConnected) {
+        teardownFitter(existing);
+        const mount = ensureWrapperMounted(existing);
+        if (!mount) { disposeComposeState(existing); continue; }
+        ensureInlineOrFallback(existing);
+        setupFitter(existing);
+      } else {
+        // Move wrapper if Gmail re-parented the native footer.
+        const mount = resolveMount(existing);
+        if (mount) {
+          const expectedParent = mount.table
+            ? (existing.tableHost ? existing.tableHost.firstElementChild : null)
+            : mount.mountParent;
+          const positioned = mount.table
+            ? Boolean(existing.tableHost && existing.tableHost.isConnected && existing.tableHost.parentNode === mount.mountParent && existing.wrapper.parentNode === expectedParent)
+            : existing.wrapper.parentNode === mount.mountParent && existing.wrapper.nextSibling === mount.before;
+          if (!positioned) {
+            teardownFitter(existing);
+            if (!ensureWrapperMounted(existing)) { disposeComposeState(existing); continue; }
+            setupFitter(existing);
+          }
+        } else if (existing.tableHost) {
+          // Table host left with no safe mount; remove our row entirely.
+          disposeComposeState(existing);
+          continue;
+        }
+      }
+      if (existing.controlsRow && (!existing.controlsRow.isConnected ||
+          (existing.inlineHost && existing.controlsRow.parentElement !== existing.inlineHost))) {
+        teardownFitter(existing);
+        ensureInlineOrFallback(existing);
+        setupFitter(existing);
+      }
+      bindScopedInputs(existing);
+    }
+    for (const state of Array.from(liveStates)) {
+      if (!state.root.isConnected || !state.editor.isConnected || !state.wrapper.isConnected) {
+        // Wrapper disconnected is handled above when its editor is present;
+        // a disconnected root/editor means the composer is gone.
+        if (!state.root.isConnected || !state.editor.isConnected) { disposeComposeState(state); continue; }
+      }
+      if (!seenRoots.has(state.root) && !findEditor(state.root)) { disposeComposeState(state); continue; }
+      const conflict = activeTrackerReason(state);
+      if (conflict && state.checkbox.checked && !state.record) state.checkbox.checked = false;
       renderComposeUI(state);
       if (!state.presenceNotice) state.presenceNotice = addVendorNotice(state);
     }
@@ -1823,8 +2198,9 @@
   }
 
   async function prepareOnClick(state) {
+    state.sendIntercepted = true;
     try {
-      await prepareRecord(state);
+      await prepareRecord(state, true);
       if (state.checkbox.checked && state.record) {
         setStatus(state, "Ready. Click Send again to send with tracking.");
       }
@@ -1844,18 +2220,31 @@
     const details = currentDetails(state);
     if (!details.recipients.length) {
       blockEvent(event);
-      setStatus(state, "Add a recipient before sending with tracking.", true, "Recipient Required");
+      state.sendIntercepted = true;
+      clearStatus(state);
+      setStatus(state, "Add a recipient to send this message with tracking.");
+      return;
+    }
+    if (state.prepareFailed && !state.record) {
+      blockEvent(event);
+      state.sendIntercepted = true;
+      clearStatus(state);
+      void prepareRecord(state, true).then(() => {
+        if (state.record) setStatus(state, "Tracking is ready. Click Send again to send with tracking.");
+      }).catch(() => {});
       return;
     }
     if (state.record && checkPreparedStaleness(state)) {
       blockEvent(event);
-      void prepareRecord(state).then(() => {
+      state.sendIntercepted = true;
+      void prepareRecord(state, true).then(() => {
         if (state.record) setStatus(state, "Message changed. Updated tracking is ready. Click Send again.");
       }).catch(() => {});
       return;
     }
     if (!state.record || !state.record.pixelUrl) {
       blockEvent(event);
+      state.sendIntercepted = true;
       prepareOnClick(state);
       return;
     }
@@ -1865,6 +2254,8 @@
       return;
     }
     state.pendingScheduledAt = null;
+    state.pendingScheduleExpectation = null;
+    state.sendIntercepted = false;
     clearStatus(state);
     setStatus(state, "Sending; waiting for Gmail confirmation...");
     // The enabled bar would hide the sending note after a re-render, so keep
@@ -1890,13 +2281,6 @@
     const button = getSendButton(root);
     if (button) beforeSend(event, button);
   }, true);
-
-  function findScheduleActionState() {
-    const candidates = Array.from(liveStates)
-      .filter(state => state.root.isConnected)
-      .sort((a, b) => b.lastActiveAt - a.lastActiveAt);
-    return candidates.find(state => state.checkbox.checked) || candidates[0] || null;
-  }
 
   function isScheduleConfirmButton(element) {
     if (!element) return false;
@@ -1987,50 +2371,137 @@
     } catch (_) { return null; }
   }
 
+  async function waitForGmailScheduleConfirm(state, element) {
+    const scope = scheduleScopeOf(element);
+    const started = Date.now();
+    while (Date.now() - started < 5000) {
+      await new Promise(resolve => setTimeout(resolve, 200));
+      if (!state.root.isConnected) return true;
+      const scopeGone = !scope || !scope.isConnected || !visible(scope);
+      const elementGone = !element.isConnected;
+      if (scopeGone || elementGone) return true;
+      const toastText = cleanText(document.body ? document.body.innerText || "" : "", 2000).toLowerCase();
+      // A schedule confirmation toast appears while the picker is gone; picker
+      // disappearance above is the primary signal. Toast check is a fallback for
+      // pickers Gmail keeps mounted but hides from view.
+      if (/\bmessage scheduled\b|\bconversation scheduled\b|\bscheduled for\b/.test(toastText) && !visible(scope)) return true;
+      if (!scope.contains(element)) return true;
+    }
+    return false;
+  }
+
   async function handleScheduleElement(state, element) {
-    checkPreparedStaleness(state);
-    await prepareRecord(state);
-    if (!state.checkbox.checked) return true;
-    if (!state.record) throw new Error("Tracking could not be prepared.");
+    const expected = state.pendingScheduleExpectation || null;
+    const parsed = parseScheduledFromPicker(element, state);
+    let scheduledAt = expected || parsed;
+    if (expected && parsed) {
+      if (Math.abs(Date.parse(parsed) - Date.parse(expected)) > 60000) {
+        showScheduleNotice(element, state, "The date and time in Gmail's picker do not match the selected Best Time slot. Nothing was scheduled.");
+        return false;
+      }
+      scheduledAt = expected;
+    }
+    if (!scheduledAt || !Number.isFinite(Date.parse(scheduledAt))) {
+      showScheduleNotice(element, state, "Mail Receipts could not verify the scheduled date and time in Gmail's picker. Nothing was scheduled.");
+      return false;
+    }
+    clearTimeout(state.prepareTimer);
+    if (state.record) checkPreparedStaleness(state);
+    await prepareRecord(state, true);
+    if (!state.checkbox.checked || !state.record) throw new Error("Tracking could not be prepared for this scheduled message.");
     if (!insertOwnPixel(state)) throw new Error("A tracker is already attached to this message.");
     const details = currentDetails(state);
-    const scheduledAt = state.pendingScheduledAt || parseScheduledFromPicker(element, state);
+    if (!details.recipients.length) {
+      showScheduleNotice(element, state, "Add a recipient before scheduling with tracking.");
+      return false;
+    }
+    element.dataset.mailViewScheduleBypass = "1";
+    state.awaitingScheduleAt = Date.now();
+    try {
+      simulateClick(element);
+    } finally {
+      delete element.dataset.mailViewScheduleBypass;
+    }
+    const confirmed = await waitForGmailScheduleConfirm(state, element).catch(() => false);
+    if (!confirmed) {
+      showScheduleNotice(element, state, "Gmail did not confirm scheduling. The message was not marked as scheduled with tracking.");
+      return false;
+    }
     try {
       await messageRuntime(SENT_MESSAGE, {
         id: state.record.id,
         subject: details.subject,
         recipients: details.recipients,
-        ...(scheduledAt ? { scheduledAt } : {})
+        scheduledAt
       });
     } catch (_) {
-      // The background queue retries the sent marker. The pixel is already in
-      // the message, and the Worker only counts opens after the marker arrives.
+      // The background queue retries the sent marker with the same scheduledAt.
     }
+    state.pendingScheduleExpectation = null;
     state.pendingScheduledAt = null;
+    state.awaitingScheduleAt = null;
     clearStatus(state);
-    setStatus(state, "Scheduling with tracking...");
-    element.dataset.mailViewScheduleBypass = "1";
-    setTimeout(() => {
-      simulateClick(element);
-      delete element.dataset.mailViewScheduleBypass;
-    }, 140);
+    setStatus(state, "Scheduled with tracking for " + new Date(scheduledAt).toLocaleString() + ".");
     return true;
+  }
+
+  function isScheduleTriggerClick(state, element) {
+    if (!state || !element) return false;
+    const trigger = findScheduleTrigger(state);
+    return Boolean(trigger && (trigger === element || trigger.contains(element) || element.contains(trigger)));
+  }
+
+  function looksLikeScheduleElement(element) {
+    const scope = scheduleScopeOf(element);
+    if (!scope) return false;
+    const text = cleanText(scope.innerText || scope.textContent, 600).toLowerCase();
+    return /schedule send/.test(text) || scope.querySelector('[jscontroller="fgJzdd"], [role="grid"]') !== null;
   }
 
   document.addEventListener("click", event => {
     const target = event.target instanceof Element ? event.target : null;
     if (!target || target.closest(".mail-view-compose-ui")) return;
-    const element = target.closest('button, [role="button"], [role="menuitem"], .Az');
+    const element = target.closest('button, [role="button"], [role="menuitem"], [role="option"], .Az');
     if (!element || !visible(element)) return;
+    // Schedule trigger: remember originating draft, let Gmail open its menu.
+    for (const state of liveStates) {
+      if (state.root.isConnected && isScheduleTriggerClick(state, element)) {
+        state.awaitingScheduleAt = Date.now();
+        return;
+      }
+    }
+    const text = cleanText(element.innerText || element.textContent, 160);
+    // "Schedule send" menu item: tag menu to originating draft, let Gmail continue.
+    if (/^\s*schedule send\s*$/i.test(text) && element.closest('[role="menu"]')) {
+      const menuState = resolveScheduleState(element);
+      if (menuState) {
+        menuState.awaitingScheduleAt = Date.now();
+        tagScheduleScope(menuState, element);
+      }
+      return;
+    }
     const quick = isQuickScheduleOption(element);
     const confirm = !quick && isScheduleConfirmButton(element);
     if (!quick && !confirm) return;
-    const state = findScheduleActionState();
-    if (!state?.checkbox.checked) return;
+    const state = resolveScheduleState(element);
+    if (!state) {
+      blockEvent(event);
+      const awaiting = awaitingStates();
+      showScheduleNotice(element, awaiting.length === 1 ? awaiting[0] : null,
+        "Mail Receipts could not verify which draft this schedule belongs to. Nothing was scheduled with tracking; close this picker and use a draft's own schedule button.");
+      return;
+    }
+    if (!state.checkbox.checked || globalIsOff()) {
+      state.pendingScheduleExpectation = null;
+      state.pendingScheduledAt = null;
+      state.awaitingScheduleAt = null;
+      return;
+    }
     state.lastActiveAt = Date.now();
     blockEvent(event);
     void handleScheduleElement(state, element).catch(error => {
       setStatus(state, error?.message || "Could not schedule with tracking.", true);
+      showScheduleNotice(element, state, error?.message || "Could not schedule with tracking.");
     });
   }, true);
 
@@ -2040,8 +2511,13 @@
     if (!(active instanceof Element)) return;
     const quick = isQuickScheduleOption(active);
     if (!quick) return;
-    const state = findScheduleActionState();
-    if (!state?.checkbox.checked) return;
+    const state = resolveScheduleState(active);
+    if (!state) {
+      blockEvent(event);
+      showScheduleNotice(active, null, "Mail Receipts could not verify which draft this schedule belongs to. Nothing was scheduled with tracking.");
+      return;
+    }
+    if (!state.checkbox.checked) return;
     blockEvent(event);
     void handleScheduleElement(state, active).catch(error => {
       setStatus(state, error?.message || "Could not schedule with tracking.", true);
@@ -2144,11 +2620,15 @@
     prunePendingSends();
   }, true);
 
-  function onComposeInput(root) {
-    const state = statesByRoot.get(root);
+  function onComposeInput(rootOrState) {
+    const state = rootOrState && rootOrState.editor && rootOrState.root
+      ? rootOrState
+      : statesByRoot.get(rootOrState);
     if (!state) return;
+    if (state.suppressInputCount) return;
     state.lastActiveAt = Date.now();
     if (!state.checkbox.checked) return;
+    if (state.prepareFailed && !state.record) return;
     if (state.preparePromise || state.preparing) return;
     if (state.record) {
       checkPreparedStaleness(state);
@@ -2157,10 +2637,74 @@
     schedulePrepare(state);
   }
 
+  function mutationTargetElement(record) {
+    if (record.target instanceof Element) return record.target;
+    return record.target && record.target.parentElement ? record.target.parentElement : null;
+  }
+
+  function isOwnUiMutation(state, record) {
+    const target = mutationTargetElement(record);
+    if (!target) return true;
+    if (state.wrapper && state.wrapper.contains(target)) return true;
+    if (state.controlsRow && (target === state.controlsRow || state.controlsRow.contains(target))) return true;
+    if (state.fitter && record.type === "attributes" && record.attributeName === "style" &&
+        state.fitter.tracked.has(target)) return true;
+    if (state.fitter && record.type === "attributes" && record.attributeName === "style" &&
+        target !== state.editor &&
+        (target.style && (target.dataset.mailViewMineHeight || target.dataset.mailViewMineMinHeight))) return true;
+    return false;
+  }
+
+  function isPrepareRelevantMutation(state, record) {
+    if (isOwnUiMutation(state, record)) return false;
+    const target = mutationTargetElement(record);
+    if (!target) return false;
+    const editor = state.editor;
+    const inEditor = target === editor || editor.contains(target);
+    if (inEditor) {
+      if (Date.now() < (state.ownMutationGuardUntil || 0)) {
+        // Our pixel/link writes land here; allow only mutations that
+        // touch a user anchor or text after the guard window is not needed.
+        const anchor = target.closest ? target.closest("a") : null;
+        const addedAnchor = record.type === "childList" && record.addedNodes &&
+          Array.from(record.addedNodes).some(node => node instanceof Element && (node.matches("a") || node.querySelector && node.querySelector("a")));
+        if (!anchor && !addedAnchor && record.type !== "characterData") return false;
+        if (anchor && anchor.dataset && anchor.dataset.mailViewLink) return false;
+      }
+      if (record.type === "childList" || record.type === "characterData") return true;
+      if (record.type === "attributes" && record.attributeName === "href") {
+        if (target.dataset && target.dataset.mailViewLink) return false;
+        return true;
+      }
+      return false;
+    }
+    // Recipient / subject changes outside the editor.
+    if (target.matches && target.matches('input[name="subjectbox"], input[name="subject"], input[name="to"], input[name="cc"], input[name="bcc"]')) {
+      return record.type === "attributes" && record.attributeName === "value";
+    }
+    if (target.closest && target.closest('[email]')) return true;
+    if (record.type === "attributes" && record.attributeName === "email") return true;
+    if (record.type === "childList") {
+      const touchesRecipient = Array.from(record.addedNodes || []).some(node =>
+        node instanceof Element && (node.hasAttribute("email") || node.querySelector("[email]")));
+      const removedRecipient = Array.from(record.removedNodes || []).some(node =>
+        node instanceof Element && (node.hasAttribute("email") || node.querySelector && node.querySelector("[email]")));
+      if (touchesRecipient || removedRecipient) return true;
+      // Recipient chips are usually replaced in the To row; a childList change
+      // in that row (not our wrapper, not footer) counts as recipient change.
+      const toRow = target.closest && target.closest("div");
+      if (toRow && state.root.contains(toRow)) {
+        const rowsText = "";
+        void rowsText;
+      }
+    }
+    return false;
+  }
+
   observer = new MutationObserver(records => {
     scheduleScan();
     for (const record of records) {
-      const target = record.target instanceof Element ? record.target : record.target.parentElement;
+      const target = mutationTargetElement(record);
       for (const pending of pendingSends) {
         if (pending.done || pending.undone || pending.toastCleared || !pending.previousToast) continue;
         if (target && pending.previousToast.contains(target) &&
@@ -2168,9 +2712,11 @@
           pending.toastCleared = true;
         }
       }
-      if (target && target.closest && target.closest(".mail-view-compose-ui")) continue;
-      const root = target?.closest?.('[role="dialog"], .M9, .AD, [data-mt-composer]');
-      if (root) onComposeInput(root);
+      for (const state of liveStates) {
+        if (!state.root.isConnected || !target) continue;
+        if (!state.root.contains(target) && target !== state.root) continue;
+        if (isPrepareRelevantMutation(state, record)) onComposeInput(state);
+      }
     }
     if (pendingSends.some(pending => !pending.done && !pending.undone)) monitorPendingSends();
   });
@@ -2186,6 +2732,7 @@
         "style",
         "hidden",
         "value",
+        "href",
         "email",
         "data-tracking-enabled",
         "data-mt-status",
@@ -2196,15 +2743,6 @@
       ]
     });
   }
-
-  document.addEventListener("click", event => {
-    for (const state of liveStates) {
-      if (state.templateMenu && !state.templateMenu.hidden &&
-          !state.wrapper.contains(event.target)) {
-        closeTemplateMenu(state);
-      }
-    }
-  });
 
   window.addEventListener("mail-view-settings-changed", event => {
     const settings = event.detail?.settings;
