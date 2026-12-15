@@ -94,11 +94,19 @@
       ".mail-view-compose-ui.mv-force-dark,.mail-view-calendar.mv-force-dark{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}",
       ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:var(--mv-on)}",
       ".mail-view-compose-ui .mail-view-icon,.mail-view-controls-row .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
-      ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:8px;margin:0 0 8px;padding:0;box-sizing:border-box;z-index:100}",
-      ".mail-view-pill .mv-state-on,.mail-view-pill .mv-state-off{display:inline-flex;align-items:center;flex-shrink:0}",
-      ".mail-view-pill[data-enabled='true'] .mv-state-off{display:none}",
-      ".mail-view-pill[data-enabled='false'] .mv-state-on{display:none}",
-      ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 12px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
+      ".mail-view-controls-row-native{display:inline-flex;width:auto;max-width:none;height:28px;align-self:center;align-items:center;justify-content:flex-start;flex:0 0 auto;flex-wrap:nowrap;gap:0;margin:0;padding:0;vertical-align:middle;z-index:auto}",
+      ".mail-view-native-scroll{min-inline-size:0;max-inline-size:100%;overflow-x:auto;overscroll-behavior-inline:contain}",
+      ".mail-view-native-cell{width:1%;white-space:nowrap;vertical-align:middle;padding:0}",
+      ".mail-view-controls-row-native .mail-view-pill,.mail-view-controls-row-native .mail-view-best-pill{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;gap:0;justify-content:center;position:relative;isolation:isolate;flex:0 0 32px;border-radius:8px;background:transparent;color:var(--mv-native-ink,#444746)}",
+      ".mail-view-controls-row-native :is(.mail-view-pill,.mail-view-best-pill)::before{content:'';position:absolute;inset:2px;border-radius:8px;z-index:-1;pointer-events:none;background:var(--mv-button-surface,transparent)}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{--mv-button-surface:#d3e3fd;background:transparent;color:#3c4043}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover,.mail-view-controls-row-native .mail-view-best-pill:hover{--mv-button-surface:var(--mv-native-hover,#f1f3f4);background:transparent;color:var(--mv-native-ink,#444746)}",
+      ".mail-view-controls-row-native.mv-force-dark{--mv-native-ink:#c7c9c7;--mv-native-hover:#2c2c2c}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']:hover{--mv-button-surface:#c2d7fa;background:transparent}",
+      ".mail-view-controls-row-native .mail-view-icon svg{width:20px;height:20px}",
+      ".mail-view-controls-row-native .mail-view-pill:focus-within,.mail-view-controls-row-native .mail-view-best-pill:focus-visible{outline:2px solid #0b57d0;outline-offset:1px;box-shadow:none}",
+      ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
       ".mail-view-pill[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
@@ -106,7 +114,7 @@
       ".mail-view-pill[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-pill[data-disabled='true'] input{cursor:default}",
       ".mail-view-pill[data-disabled='true']{opacity:.55;cursor:default}",
-      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 12px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill-opens[data-enabled='true'] .mv-receipt-off{display:none}",
@@ -496,6 +504,101 @@
     const stacking = ["block", "flex", "grid", "table-cell", "list-item", "flow-root", "table"];
     if (!stacking.includes(display)) return null;
     return { group, mountParent, before: group, table: false };
+  }
+
+  function nativeButtonLabel(button) {
+    return cleanText([
+      button.getAttribute("aria-label"), button.getAttribute("data-tooltip"),
+      button.getAttribute("title"), button.innerText, button.textContent
+    ].filter(Boolean).join(" "), 180).toLowerCase();
+  }
+
+  function directChildWithin(node, parent) {
+    let child = node;
+    while (child.parentElement && child.parentElement !== parent) child = child.parentElement;
+    return child.parentElement === parent ? child : null;
+  }
+
+  function resolveNativeControlsMount(state) {
+    const group = resolveNativeActionGroup(state);
+    if (!group) return null;
+    const buttons = Array.from(group.querySelectorAll('button, [role="button"]'))
+      .filter(button => button !== state.sendButton && visible(button) &&
+        !button.closest('.mail-view-compose-ui, .mail-view-controls-row-native'));
+    const more = buttons.find(button => /more options/.test(nativeButtonLabel(button)));
+    const regular = buttons.findLast(button =>
+      /signature|confidential mode|insert photo|insert image|insert link|emoji|attach files|formatting options|show formatting|help me write/.test(nativeButtonLabel(button)));
+    // Gmail keeps the normal compose actions in a flex group and More in a separate cell.
+    const groupParent = regular?.parentElement;
+    if (more && groupParent && !groupParent.contains(more) &&
+        (regular.compareDocumentPosition(more) & Node.DOCUMENT_POSITION_FOLLOWING) &&
+        ["flex", "inline-flex"].includes(getComputedStyle(groupParent).display) &&
+        getComputedStyle(groupParent).flexDirection === "row" &&
+        buttons.some(button => button !== regular && button.parentElement === groupParent)) {
+      return { kind: "flex", parent: groupParent, reference: regular, anchor: regular, before: false,
+        grouped: true, scrollHost: group.matches("div") ? group : null };
+    }
+    const anchor = more || regular || buttons.find(button => /discard draft|delete draft/.test(nativeButtonLabel(button)));
+    if (!anchor) return null;
+    const before = anchor !== regular;
+    const scrollHost = group.matches("div") ? group : null;
+    let nestedMount = null;
+    for (let parent = anchor.parentElement; parent; parent = parent.parentElement) {
+      const reference = directChildWithin(anchor, parent);
+      if (reference && !reference.contains(state.sendButton)) {
+        const sharesSend = parent.contains(state.sendButton);
+        const kind = parent.tagName === "TR" && reference.matches("td, th") ? "table" :
+          ["flex", "inline-flex"].includes(getComputedStyle(parent).display) &&
+          getComputedStyle(parent).flexDirection === "row" ? "flex" : null;
+        if (kind) {
+          const mount = { kind, parent, reference, anchor, before, scrollHost };
+          if (sharesSend) return nestedMount || mount;
+          const siblingAction = buttons.some(button => parent.contains(button) && !reference.contains(button));
+          if (!nestedMount && siblingAction) nestedMount = mount;
+        }
+      }
+      if (parent === group) break;
+    }
+    return nestedMount;
+  }
+
+  function nativeControlsMountValid(state) {
+    const mount = state.nativeControlsMount;
+    if (!mount || !mount.parent.isConnected || mount.reference.parentElement !== mount.parent ||
+        !mount.reference.contains(mount.anchor)) return false;
+    const host = state.nativeControlsCell || state.controlsRow;
+    return host.parentElement === mount.parent &&
+      (!state.nativeControlsCell || state.controlsRow.parentElement === host);
+  }
+
+  function ensureNativeControlsMounted(state) {
+    if (nativeControlsMountValid(state)) return true;
+    const mount = resolveNativeControlsMount(state);
+    if (!mount) return false;
+    const previous = state.nativeControlsMount;
+    if (previous?.scrollHost !== mount.scrollHost) previous?.scrollHost?.classList.remove("mail-view-native-scroll");
+    state.nativeControlsMount = mount;
+    const existingHost = state.nativeControlsCell || state.controlsRow;
+    const adjacent = mount.before ? existingHost.nextElementSibling : existingHost.previousElementSibling;
+    if (existingHost.parentElement === mount.parent && adjacent === mount.reference) return true;
+    if (state.nativeControlsCell) state.nativeControlsCell.remove();
+    state.nativeControlsCell = null;
+    state.controlsRow.classList.add("mail-view-controls-row-native");
+    let host = state.controlsRow;
+    if (mount.kind === "table") {
+      host = document.createElement("td");
+      host.className = "mail-view-native-cell";
+      host.appendChild(state.controlsRow);
+      state.nativeControlsCell = host;
+    }
+    // Align the glyph with the next native slot while keeping the full click target.
+    const inset = mount.grouped ? Math.max(0, (32 - mount.reference.getBoundingClientRect().width) / 2) : 0;
+    state.controlsRow.style.marginInlineStart = -inset + "px";
+    state.controlsRow.style.marginInlineEnd = inset + "px";
+    if (mount.before) mount.reference.before(host);
+    else mount.reference.after(host);
+    state.stats.rowMoves += 1;
+    return true;
   }
 
   function pinnedMountValid(state) {
@@ -1831,13 +1934,6 @@
       const iconSpan = svgIcon("webtraffic", 20);
       label.appendChild(iconSpan);
     }
-    label.appendChild(el("span", "", kind === "opens" ? "Read Receipts" : "Link Tracking"));
-    const stateOn = svgIcon("check", 16);
-    stateOn.classList.add("mv-state-on");
-    label.appendChild(stateOn);
-    const stateOff = svgIcon("x", 16);
-    stateOff.classList.add("mv-state-off");
-    label.appendChild(stateOff);
     if (kind === "opens") {
       state.checkbox = input;
       state.opensPill = label;
@@ -1871,7 +1967,7 @@
     // Preflight mount resolution on a temporary state shape: if no safe host
     // exists, inject nothing.
     const preflight = { root, editor, sendButton, wrapper: document.createElement("div") };
-    if (!resolveMount(preflight)) return null;
+    if (!resolveMount(preflight) || !resolveNativeControlsMount(preflight)) return null;
     addStyle();
 
     const wrapper = el("div", CONTROL_CLASS + " mail-view-compose-ui");
@@ -1938,7 +2034,7 @@
     bestButton.type = "button";
     bestButton.setAttribute("aria-label", "Schedule Send");
     bestButton.title = "Schedule Send";
-    bestButton.append(svgIcon("calendar", 20), el("span", "mail-view-best-label", "Schedule Send"));
+    bestButton.appendChild(svgIcon("calendar", 20));
     bestButton.addEventListener("click", event => {
       event.preventDefault();
       event.stopPropagation();
@@ -1977,7 +2073,7 @@
     state.stateAction = stateAction;
     state.stateActionLabel = null;
 
-    wrapper.append(bar, controlsRow);
+    wrapper.appendChild(bar);
     state.presenceNotice = addVendorNotice(state);
 
     state.editorInputHandler = () => {
@@ -1997,6 +2093,11 @@
     const mount = ensureWrapperMounted(state);
     if (!mount) {
       // Footer changed between preflight and mount; inject nothing.
+      return null;
+    }
+    if (!ensureNativeControlsMounted(state)) {
+      if (state.tableHost) state.tableHost.remove();
+      else state.wrapper.remove();
       return null;
     }
     statesByRoot.set(root, state);
@@ -2119,19 +2220,24 @@
         existing.tableHost = null;
         const mount = ensureWrapperMounted(existing);
         if (!mount) { disposeComposeState(existing); continue; }
-                setupFitter(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
+        setupFitter(existing);
       } else if (!existing.wrapper.isConnected) {
         teardownFitter(existing);
         const mount = ensureWrapperMounted(existing);
         if (!mount) { disposeComposeState(existing); continue; }
-                setupFitter(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
+        setupFitter(existing);
       } else if (!pinnedMountValid(existing)) {
         teardownFitter(existing);
         if (!ensureWrapperMounted(existing)) { disposeComposeState(existing); continue; }
-                setupFitter(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
+        setupFitter(existing);
       }
-      if (existing.controlsRow && existing.controlsRow.parentElement !== existing.wrapper) {
-        existing.wrapper.appendChild(existing.controlsRow);
+      if (existing.controlsRow && !nativeControlsMountValid(existing)) {
+        teardownFitter(existing);
+        if (!ensureNativeControlsMounted(existing)) { disposeComposeState(existing); continue; }
+        setupFitter(existing);
       }
       bindScopedInputs(existing);
     }
