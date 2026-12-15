@@ -11,6 +11,7 @@
   const CONTROL_CLASS = "mail-view-compose-tracker";
   const PIXEL_CLASS = "mail-view-tracking-pixel";
   const PREPARE_DEBOUNCE_MS = 600;
+  const PREPARE_TIMEOUT_MS = 10_000;
   const SEND_CONFIRM_TIMEOUT_MS = 45_000;
   const FONT = "'Google Sans Text', 'Google Sans', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
 
@@ -338,6 +339,14 @@
 
   function messageRuntime(type, details) {
     return chrome.runtime.sendMessage(Object.assign({ type }, details || {}));
+  }
+
+  function withTimeout(promise, timeoutMs, message) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
   }
 
   function collectLinks(state) {
@@ -1182,7 +1191,11 @@
     state.preparing = true;
     clearStatus(state);
     setStatus(state, "Preparing your tracker...");
-    state.preparePromise = messageRuntime(CREATE_MESSAGE, Object.assign({}, details, { links }))
+    state.preparePromise = withTimeout(
+      messageRuntime(CREATE_MESSAGE, Object.assign({}, details, { links })),
+      PREPARE_TIMEOUT_MS,
+      "The tracking service took too long to respond."
+    )
       .then(response => {
         if (!response?.ok || !response.data?.id || !response.data?.pixelUrl) {
           throw new Error(response?.error || "The tracking service did not return a pixel.");
@@ -2320,12 +2333,12 @@
       return;
     }
     if (state.prepareFailed && !state.record) {
-      blockEvent(event);
-      state.sendIntercepted = true;
-      clearStatus(state);
-      void prepareRecord(state, true).then(() => {
-        if (state.record) setStatus(state, "Tracking is ready. Click Send again to send with tracking.");
-      }).catch(() => {});
+      // Fail open. Tracking is optional and sending is not. Preparation has
+      // already failed once and the error bar offered Try Again, so a Send
+      // click now sends without a tracker instead of trapping the draft in
+      // retry-prepare forever when the service is unreachable.
+      state.sendIntercepted = false;
+      setStatus(state, "Tracking could not be prepared. Sending this message without tracking.", true);
       return;
     }
     if (state.record && checkPreparedStaleness(state)) {
