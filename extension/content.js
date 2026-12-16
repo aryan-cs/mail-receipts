@@ -1481,7 +1481,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return null;
   }
 
-  async function showOriginalUrlFromUi(container) {
+  async function showOriginalUrlFromUi(container, record, subject) {
     try {
       const roots = [];
       let node = container;
@@ -1520,11 +1520,16 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         const clickTarget = showOriginal.closest && (showOriginal.closest('button,[role="menuitem"],[jsaction]') || showOriginal) || showOriginal;
         const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
         if (inlineUrl) return inlineUrl;
-        const capturePromise = chrome.runtime.sendMessage({ type: 'SERVICE_CAPTURE_ORIGINAL_URL' }).catch(() => null);
+        const recipients = record && Array.isArray(record.recipients) ? record.recipients : [];
+        void chrome.runtime.sendMessage({
+          type: 'SERVICE_BACKFILL_FROM_SHOW_ORIGINAL',
+          id: record && record.id,
+          subject: typeof subject === 'string' ? subject : '',
+          recipients
+        }).catch(() => null);
         if (typeof clickTarget.click === 'function') clickTarget.click();
         else clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
-        const captured = await capturePromise;
-        return captured && typeof captured.url === 'string' ? captured.url : null;
+        return null;
       }
       try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
       return null;
@@ -1533,12 +1538,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     }
   }
 
-  async function fetchRfcMessageIdFromGmail(container) {
+  async function fetchRfcMessageIdFromGmail(container, record, subject) {
     try {
       const localHtml = (container && container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
       const localRfc = extractRfcMessageId(localHtml);
       if (localRfc) return localRfc;
-      const originalUrl = await showOriginalUrlFromUi(container);
+      const originalUrl = await showOriginalUrlFromUi(container, record, subject);
       if (originalUrl) {
         const response = await fetch(originalUrl, { credentials: 'include' });
         if (response && response.ok) {
@@ -1569,7 +1574,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       key = record.id + '|' + (gmailPermMsgIdFor(container) || 'none');
       if (ownRfcBackfillAttempts.has(key)) return;
       ownRfcBackfillAttempts.add(key);
-      const rfcMessageId = await fetchRfcMessageIdFromGmail(container);
+      const rfcMessageId = await fetchRfcMessageIdFromGmail(container, record, subject);
       if (!rfcMessageId) return;
       succeeded = true;
       record.rfcMessageId = rfcMessageId;
@@ -1849,6 +1854,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         patched = true;
       } else if (message.sentAt) {
         record.sentAt = message.sentAt;
+        if (message.rfcMessageId) record.rfcMessageId = message.rfcMessageId;
         ownMetaByRecord.delete(record);
         patched = true;
       }

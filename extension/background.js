@@ -586,6 +586,36 @@ async function configureService(message) {
 }
 
 
+
+function extractRfcMessageIdFromText(text) {
+  const value = String(text || '')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&amp;/gi, '&');
+  const direct = value.match(/message-id[^A-Za-z0-9@<]*<?([^<>\s"']+@[^<>\s"']+)>?/i);
+  const jsonish = value.match(/rfc822msgid["']?\s*[:=]\s*["'](<[^>\r\n]+>)["']/i);
+  const picked = (direct && direct[1]) || (jsonish && jsonish[1]) || '';
+  if (!picked) return null;
+  return /^<[^>\r\n]+>$/.test(picked) ? picked : `<${picked}>`;
+}
+
+async function captureShowOriginalRfc(message, sender) {
+  const captured = await captureShowOriginalUrl(sender && sender.tab && sender.tab.id, sender && sender.tab && sender.tab.windowId);
+  if (!captured || typeof captured.url !== 'string') throw new Error('Could not capture Gmail original message URL.');
+  const response = await fetch(captured.url, { credentials: 'include' });
+  if (!response || !response.ok) throw new Error(`Original message fetch failed (${response && response.status ? response.status : 'unknown'}).`);
+  const rfcMessageId = extractRfcMessageIdFromText(await response.text());
+  if (!rfcMessageId) throw new Error('Could not extract RFC Message-ID from Gmail original message.');
+  return await queueSentMark({
+    id: message.id,
+    subject: typeof message.subject === 'string' ? message.subject : '',
+    recipients: Array.isArray(message.recipients) ? message.recipients : [],
+    rfcMessageId
+  });
+}
+
 async function captureShowOriginalUrl(sourceTabId, sourceWindowId) {
   const sourceId = Number(sourceTabId);
   const windowId = Number(sourceWindowId);
@@ -746,6 +776,10 @@ async function handleServiceMessage(message, sender) {
     case "SERVICE_CAPTURE_ORIGINAL_URL": {
       return await captureShowOriginalUrl(sender && sender.tab && sender.tab.id, sender && sender.tab && sender.tab.windowId);
     }
+    case "SERVICE_BACKFILL_FROM_SHOW_ORIGINAL": {
+      if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
+      return await captureShowOriginalRfc(message, sender);
+    }
     default:
       throw new Error("Unknown service request.");
   }
@@ -760,7 +794,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     "SERVICE_GET_CONFIG", "SERVICE_CONFIGURE",
     "SERVICE_LINKS"
   ]);
-  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL", "SERVICE_CAPTURE_ORIGINAL_URL"]);
+  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL", "SERVICE_CAPTURE_ORIGINAL_URL", "SERVICE_BACKFILL_FROM_SHOW_ORIGINAL"]);
   const sharedContexts = new Set([
     "SERVICE_LIST", "SERVICE_DETAIL", "SERVICE_GET_SETTINGS",
     "SERVICE_UPDATE_SETTINGS", "SERVICE_SYNC_LOCALE"
