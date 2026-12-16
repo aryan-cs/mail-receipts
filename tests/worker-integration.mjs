@@ -84,6 +84,21 @@ async function main() {
   const idemNoKey1 = r.json.id;
   r = await api('/api/messages', { method: 'POST', body: { ...idemBody } });
   check('no key still creates fresh records', r.status === 201 && r.json.id !== idemNoKey1, r.status);
+  // Replay after the record was sent still returns the same record
+  r = await api('/api/messages/' + idemFirst.id + '/sent', { method: 'POST', body: {} });
+  check('idem record marks sent', r.status === 200, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 'idem-test-key-0001' } });
+  check('idem replay after sent returns same record', r.status === 200 && r.json.id === idemFirst.id, r.status + ' ' + JSON.stringify(r.json));
+  // Concurrent creates with the same key resolve to one record, no errors
+  const raceBody = { subject: 'Race test', recipients: ['race@example.com'], links: [ORIG2], clientRequestId: 'idem-race-key-0001' };
+  const raceResults = await Promise.all(Array.from({ length: 6 }, () =>
+    api('/api/messages', { method: 'POST', body: raceBody })));
+  const raceIds = new Set(raceResults.map(x => x.json && x.json.id));
+  check('concurrent same-key creates share one id', raceIds.size === 1 &&
+    raceResults.every(x => x.status === 200 || x.status === 201),
+    JSON.stringify(raceResults.map(x => x.status)));
+  check('concurrent same-key creates have no 500', raceResults.every(x => x.status !== 500),
+    JSON.stringify(raceResults.map(x => x.status)));
 
   // Redirect before sent: exact URL, no click recorded
   let red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual' });
