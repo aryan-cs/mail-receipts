@@ -1,0 +1,72 @@
+// Worker unit checks for timestamps, validation, and alert email wording.
+// Run from anywhere: node tests/worker-unit.mjs
+// Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
+// and threaded versus isolated alert subjects for open, click, and reminder mail.
+
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor } from '../worker/src/index.js';
+let pass = 0, fail = 0;
+function check(name, cond, extra = '') {
+  if (cond) { pass++; console.log('PASS ' + name); }
+  else { fail++; console.log('FAIL ' + name + (extra ? ' :: ' + extra : '')); }
+}
+// Winter EST: 2026-01-15T15:04Z = 10:04 AM EST
+const winter = formatLocalTime('2026-01-15T15:04:00.000Z', { locale: 'en-US', timezone: 'America/New_York' });
+check('winter EST label', /EST/.test(winter) && /Jan 15, 2026/.test(winter) && /10:04 AM/.test(winter), winter);
+// Summer EDT: 2026-07-15T15:04Z = 11:04 AM EDT
+const summer = formatLocalTime('2026-07-15T15:04:00.000Z', { locale: 'en-US', timezone: 'America/New_York' });
+check('summer EDT label', /EDT/.test(summer) && /11:04 AM/.test(summer), summer);
+// London summer BST
+const london = formatLocalTime('2026-07-15T15:04:00.000Z', { locale: 'en-GB', timezone: 'Europe/London' });
+check('london BST', /BST/.test(london), london);
+// Missing zone falls back to UTC, still human readable with year
+const utc = formatLocalTime('2026-01-15T15:04:00.000Z', {});
+check('missing zone UTC fallback', /UTC/.test(utc) && /2026/.test(utc), utc);
+// Invalid zone falls back instead of throwing
+const bad = formatLocalTime('2026-01-15T15:04:00.000Z', { timezone: 'Not/AZone', locale: 'en-US' });
+check('invalid zone fallback', /UTC/.test(bad), bad);
+// Empty iso returns empty string, unparsable returns input unchanged
+check('empty time empty', formatLocalTime('', { timezone: 'America/New_York' }) === '');
+check('unparsable passthrough', formatLocalTime('not-a-date', {}) === 'not-a-date');
+// Validators
+check('valid tz', isValidTimeZoneName('America/New_York') === true);
+check('invalid tz', isValidTimeZoneName('Not/AZone') === false);
+check('valid locale', isValidLocaleTag('en-US') === true);
+check('invalid locale', isValidLocaleTag('en US!!') === false);
+// RFC normalization
+check('rfc bracket kept', normalizeRfcMessageId('<abc@x.com>') === '<abc@x.com>');
+check('rfc bare bracketed', normalizeRfcMessageId('abc@x.com') === '<abc@x.com>');
+check('rfc spaces rejected', normalizeRfcMessageId('a b@x.com') === null);
+check('rfc angle inside rejected', normalizeRfcMessageId('<a<b>@x.com') === null);
+check('rfc empty rejected', normalizeRfcMessageId('') === null);
+// Threaded open email
+const threaded = emailFor({ kind: 'open', subject: 'Hello', recipients: '["bob@example.com"]', first_open_at: '2026-07-15T15:04:00.000Z', rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('threaded subject Re', threaded.subject === 'Re: Hello', threaded.subject);
+check('threaded headers', threaded.headers && threaded.headers['In-Reply-To'] === '<orig@mail.example.com>' && threaded.headers.References === '<orig@mail.example.com>', JSON.stringify(threaded.headers));
+check('threaded time EDT local', /11:04 AM EDT/.test(threaded.text), threaded.text);
+check('threaded no raw UTC in body', !/2026-07-15T15:04/.test(threaded.text), threaded.text);
+// Blank subject, no RFC: isolated subject with recipient + short id, no headers key
+const blank = emailFor({ kind: 'open', subject: '', recipients: '["sam@example.com"]', first_open_at: '2026-01-15T15:04:00.000Z', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('blank subject isolated', blank.subject.startsWith('Opened: (No subject) to sam@example.com [abcd1234]'), blank.subject);
+check('blank no fabricated headers', !('headers' in blank), JSON.stringify(Object.keys(blank)));
+// Click email includes formatted local time and URL
+const click = emailFor({ kind: 'click', subject: 'Hi', recipients: '["bob@example.com"]', clicked_at: '2026-01-15T15:04:00.000Z', click_url: 'https://example.com/a?x=1#frag', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('click subject', click.subject === 'Link clicked: Hi', click.subject);
+check('click body url + EST', click.text.includes('Link: https://example.com/a?x=1#frag') && /10:04 AM EST/.test(click.text), click.text);
+// Reminder email time from sent_at in local zone
+const rem = emailFor({ kind: 'reminder24', subject: 'Hi', recipients: '["bob@example.com"]', message_sent_at: '2026-07-15T15:04:00.000Z', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('reminder subject', rem.subject === 'Still unopened after 24 hours: Hi', rem.subject);
+check('reminder time EDT', /11:04 AM EDT/.test(rem.text), rem.text);
+
+// Reminder and click threading parity (same Re:/header rule as open mail)
+const remThreaded = emailFor({ kind: 'reminder48', subject: 'Report', recipients: '["bob@example.com"]', message_sent_at: '2026-07-15T15:04:00.000Z', rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('reminder threaded subject Re', remThreaded.subject === 'Re: Report', remThreaded.subject);
+check('reminder threaded headers', remThreaded.headers && remThreaded.headers['In-Reply-To'] === '<orig@mail.example.com>' && remThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(remThreaded.headers));
+check('reminder body says 48 hours', remThreaded.text.includes('not been opened after 48 hours'), remThreaded.text);
+const remBlank = emailFor({ kind: 'reminder72', subject: '', recipients: '["sam@example.com"]', message_sent_at: '2026-01-15T15:04:00.000Z', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('blank reminder isolated subject', remBlank.subject.startsWith('Still unopened after 72 hours: (No subject) to sam@example.com [abcd1234]'), remBlank.subject);
+check('blank reminder no fabricated headers', !('headers' in remBlank), JSON.stringify(Object.keys(remBlank)));
+const clickBlankThreaded = emailFor({ kind: 'click', subject: '', recipients: '["sam@example.com"]', clicked_at: '2026-01-15T15:04:00.000Z', click_url: 'https://example.com/x', rfc_message_id: '<orig@mail.example.com>', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
+check('blank click threaded subject', clickBlankThreaded.subject === 'Re: (No subject)', clickBlankThreaded.subject);
+check('blank click threaded headers', clickBlankThreaded.headers && clickBlankThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(clickBlankThreaded.headers));
+console.log('UNIT RESULT pass=' + pass + ' fail=' + fail);
+process.exit(fail ? 1 : 0);
