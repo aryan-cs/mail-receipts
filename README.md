@@ -34,7 +34,7 @@ Use one tracker for each outgoing email. Mailtrack's free plan may add its promo
 
 Apply the steps in this order:
 
-1. Apply the remote D1 migrations first, including `0003_clicks_settings_templates.sql`, `0004_auto_track.sql`, `0005_remove_templates.sql`, and `0006_message_headers_timezone_clicks.sql`. `npm run migrate:remote` in the [Worker setup](worker/README.md) applies all pending migrations, including these four. Migration 0006 must reach the remote database before the updated Worker is deployed, because the new code reads the `rfc_message_id` column and writes `click` notification jobs.
+1. Apply the remote D1 migrations first, including `0003_clicks_settings_templates.sql`, `0004_auto_track.sql`, `0005_remove_templates.sql`, `0006_message_headers_timezone_clicks.sql`, and `0007_create_idempotency.sql`. `npm run migrate:remote` in the [Worker setup](worker/README.md) applies all pending migrations, including these five. Migrations 0006 and 0007 must reach the remote database before the updated Worker is deployed, because the new code reads the `rfc_message_id` column, writes `click` notification jobs, and reads and writes the `client_request_id` column that 0007 adds.
 2. Deploy the Worker with `npm run deploy` in `worker/`.
 3. Reload the unpacked extension on `chrome://extensions` (Developer mode, then **Reload** on the Mail View card).
 

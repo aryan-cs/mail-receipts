@@ -21,7 +21,7 @@ For local development, create a private `.dev.vars` file with `API_TOKEN`, `RESE
 
 Apply the steps in this order:
 
-1. Apply the remote D1 migrations first with `npm run migrate:remote`. This must include `0003_clicks_settings_templates.sql` (links, clicks, open_events, settings tables), `0004_auto_track.sql` (the `auto_track_enabled` setting, default on), `0005_remove_templates.sql` (drops the templates table created by 0003), and `0006_message_headers_timezone_clicks.sql` (adds `messages.rfc_message_id`, widens the notification job kinds to include `click`, and adds the `notify_timezone` and `notify_locale` settings rows). Deploy only after 0006 is applied remotely, because the Worker code reads that column and inserts `click` jobs.
+1. Apply the remote D1 migrations first with `npm run migrate:remote`. This must include `0003_clicks_settings_templates.sql` (links, clicks, open_events, settings tables), `0004_auto_track.sql` (the `auto_track_enabled` setting, default on), `0005_remove_templates.sql` (drops the templates table created by 0003), `0006_message_headers_timezone_clicks.sql` (adds `messages.rfc_message_id`, widens the notification job kinds to include `click`, and adds the `notify_timezone` and `notify_locale` settings rows), and `0007_create_idempotency.sql` (adds `messages.client_request_id` with a unique index for idempotent message creation). Deploy only after 0007 is applied remotely, because the Worker code reads the `rfc_message_id` and `client_request_id` columns and inserts `click` jobs.
 2. Deploy the Worker with `npm run deploy`.
 3. Reload the unpacked extension in Chrome on `chrome://extensions`.
 
