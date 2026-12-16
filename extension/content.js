@@ -1488,7 +1488,8 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       }
       if (!moreButton) moreButton = document.querySelector('[aria-label="More message options"]');
       if (!moreButton) return null;
-      moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+      if (typeof moreButton.click === 'function') moreButton.click();
+      else moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
       await new Promise(resolve => setTimeout(resolve, 150));
       const htmlAfterMenu = document.documentElement && document.documentElement.innerHTML || '';
       const directUrl = extractGmailOriginalUrl(htmlAfterMenu);
@@ -1516,7 +1517,8 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
       if (inlineUrl) return inlineUrl;
       const capturePromise = chrome.runtime.sendMessage({ type: 'SERVICE_CAPTURE_ORIGINAL_URL' }).catch(() => null);
-      clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+      if (typeof clickTarget.click === 'function') clickTarget.click();
+      else clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
       const captured = await capturePromise;
       return captured && typeof captured.url === 'string' ? captured.url : null;
     } catch (_) {
