@@ -1129,7 +1129,15 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         }
         if (evidence) matches.push(record);
       }
-      return matches.length === 1 ? matches[0] : null;
+      if (matches.length === 1) return matches[0];
+      if (kind === 'sent') {
+        const sentMatches = matches.filter(record => {
+          const sentMs = ownRecordMeta(record).sentMs;
+          return Number.isFinite(sentMs) && sentMs <= nowMs;
+        });
+        if (sentMatches.length === 1) return sentMatches[0];
+      }
+      return null;
     } catch (_) { return null; }
   }
 

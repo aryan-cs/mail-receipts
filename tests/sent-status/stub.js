@@ -14,6 +14,7 @@
     {id:'m12', subject:'', recipients:['sam@example.com'], createdAt:'2026-12-15T13:00:00Z', sentAt:null, firstOpenAt:null, lastOpenAt:null, openCount:0, clickCount:0}
   ];
   const settings = {globalTrackingEnabled:true, linkTrackingEnabled:true, reminder24Enabled:true, reminder48Enabled:true, reminder72Enabled:true, autoTrackEnabled:true, timezone:'America/New_York', locale:'en-US'};
+  window.__mvRows = rows;
   window.__mvListeners = [];
   window.chrome = {
     runtime: {

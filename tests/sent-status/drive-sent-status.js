@@ -379,6 +379,53 @@ async function newPage(browser, scheme) {
     }
     {
       const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-orphan-fallback: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        const extra = [
+          '2026-12-15T21:27:31.215Z', '2026-12-15T21:27:31.038Z', '2026-12-15T21:27:30.928Z'
+        ];
+        for (const [i, createdAt] of extra.entries()) {
+          window.__mvRows.push({
+            id: 'dup-self-' + i,
+            subject: '',
+            recipients: ['aryan.cs.app@gmail.com'],
+            createdAt,
+            sentAt: null,
+            firstOpenAt: null,
+            lastOpenAt: null,
+            openCount: 0,
+            clickCount: 0
+          });
+        }
+        const first = document.querySelectorAll('.adn')[0];
+        if (!first) return;
+        const sender = first.querySelector('.gD');
+        if (sender) sender.removeAttribute('email');
+        const recip = first.querySelector('.g2');
+        if (recip) {
+          const plain = document.createElement('div');
+          plain.textContent = 'to Aryan';
+          recip.replaceWith(plain);
+        }
+        const stamp = first.querySelector('span.g3');
+        if (stamp) {
+          stamp.removeAttribute('title');
+          stamp.textContent = 'moments ago';
+        }
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const orphanFallback = await page.evaluate(() => {
+        const first = document.querySelectorAll('.mail-view-own-thread-badge')[0];
+        return first ? { checks: first.dataset.checks, state: first.dataset.state, text: first.textContent.trim() } : null;
+      });
+      check('pending self-send prepares do not shadow the one real sent record when thread date parsing fails', orphanFallback && orphanFallback.checks === 'single-gray' && orphanFallback.state === 'unopened', JSON.stringify(orphanFallback));
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
       page.on('pageerror', e => errors.push('thread-realworld: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#search/in%3Asent/QgrcFixture123');
       await page.evaluate(() => {
