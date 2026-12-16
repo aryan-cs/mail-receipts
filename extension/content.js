@@ -1483,44 +1483,45 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       let moreButton = null;
       for (const root of roots) {
         if (!root || !root.querySelector) continue;
-        moreButton = root.querySelector('[aria-label="More message options"]');
+        moreButton = root.querySelector('[aria-label="More message options"], [data-tooltip*="More message options"]');
         if (moreButton) break;
       }
-      if (!moreButton) moreButton = document.querySelector('[aria-label="More message options"]');
+      if (!moreButton) moreButton = document.querySelector('[aria-label="More message options"], [data-tooltip*="More message options"]');
       if (!moreButton) return null;
       if (typeof moreButton.click === 'function') moreButton.click();
       else moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
-      await new Promise(resolve => setTimeout(resolve, 150));
-      const htmlAfterMenu = document.documentElement && document.documentElement.innerHTML || '';
-      const directUrl = extractGmailOriginalUrl(htmlAfterMenu);
-      if (directUrl) {
-        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-        return directUrl;
+      for (let attempt = 0; attempt < 15; attempt += 1) {
+        if (attempt) await new Promise(resolve => setTimeout(resolve, 100));
+        const htmlAfterMenu = document.documentElement && document.documentElement.innerHTML || '';
+        const directUrl = extractGmailOriginalUrl(htmlAfterMenu);
+        if (directUrl) {
+          try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+          return directUrl;
+        }
+        const menuPermMsgId = extractPermMsgId(htmlAfterMenu);
+        const menuIk = extractGmailIkFromUrl(htmlAfterMenu) || gmailIkValue();
+        if (menuPermMsgId && menuIk) {
+          try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+          return `${window.location.origin}/mail/u/0/?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
+        }
+        const menuItems = Array.from(document.querySelectorAll('a, button, div, span, [role="menuitem"], [aria-label], [data-tooltip]'));
+        const showOriginal = menuItems.find(el => {
+          if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+          const label = ((el.getAttribute && el.getAttribute('aria-label')) || '') + ' ' + ((el.getAttribute && el.getAttribute('data-tooltip')) || '') + ' ' + (el.textContent || '');
+          return /show original/i.test(label);
+        });
+        if (!showOriginal) continue;
+        const clickTarget = showOriginal.closest && (showOriginal.closest('button,[role="menuitem"],[jsaction]') || showOriginal) || showOriginal;
+        const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
+        if (inlineUrl) return inlineUrl;
+        const capturePromise = chrome.runtime.sendMessage({ type: 'SERVICE_CAPTURE_ORIGINAL_URL' }).catch(() => null);
+        if (typeof clickTarget.click === 'function') clickTarget.click();
+        else clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+        const captured = await capturePromise;
+        return captured && typeof captured.url === 'string' ? captured.url : null;
       }
-      const menuPermMsgId = extractPermMsgId(htmlAfterMenu);
-      const menuIk = extractGmailIkFromUrl(htmlAfterMenu) || gmailIkValue();
-      if (menuPermMsgId && menuIk) {
-        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-        return `${window.location.origin}/mail/u/0/?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
-      }
-      const menuItems = Array.from(document.querySelectorAll('a, button, div, span, [role="menuitem"], [aria-label], [data-tooltip]'));
-      const showOriginal = menuItems.find(el => {
-        if (!el || !el.getClientRects || !el.getClientRects().length) return false;
-        const label = ((el.getAttribute && el.getAttribute('aria-label')) || '') + ' ' + ((el.getAttribute && el.getAttribute('data-tooltip')) || '') + ' ' + (el.textContent || '');
-        return /show original/i.test(label);
-      });
-      if (!showOriginal) {
-        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-        return null;
-      }
-      const clickTarget = showOriginal.closest && (showOriginal.closest('button,[role="menuitem"],[jsaction]') || showOriginal) || showOriginal;
-      const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
-      if (inlineUrl) return inlineUrl;
-      const capturePromise = chrome.runtime.sendMessage({ type: 'SERVICE_CAPTURE_ORIGINAL_URL' }).catch(() => null);
-      if (typeof clickTarget.click === 'function') clickTarget.click();
-      else clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
-      const captured = await capturePromise;
-      return captured && typeof captured.url === 'string' ? captured.url : null;
+      try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+      return null;
     } catch (_) {
       return null;
     }
@@ -1555,13 +1556,16 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   }
 
   async function maybeBackfillThreadRfc(record, container, subject) {
+    let key = null;
+    let succeeded = false;
     try {
       if (!record || !record.id || record.rfcMessageId) return;
-      const key = record.id + '|' + (gmailPermMsgIdFor(container) || 'none');
+      key = record.id + '|' + (gmailPermMsgIdFor(container) || 'none');
       if (ownRfcBackfillAttempts.has(key)) return;
       ownRfcBackfillAttempts.add(key);
       const rfcMessageId = await fetchRfcMessageIdFromGmail(container);
       if (!rfcMessageId) return;
+      succeeded = true;
       record.rfcMessageId = rfcMessageId;
       await chrome.runtime.sendMessage({
         type: 'SERVICE_SENT',
@@ -1570,7 +1574,11 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         recipients: Array.isArray(record.recipients) ? record.recipients : [],
         rfcMessageId
       });
-    } catch (_) {}
+    } catch (_) {
+      succeeded = false;
+    } finally {
+      if (!succeeded && key) ownRfcBackfillAttempts.delete(key);
+    }
   }
 
   function renderOwnThreadBadges(kind) {
