@@ -412,7 +412,9 @@ async function serviceRequest(path, options = {}, savedConfig = null) {
   }
   if (!response.ok) {
     const detail = typeof payload?.error === "string" ? payload.error : `Service request failed (${response.status}).`;
-    throw new Error(detail.slice(0, 240));
+    const error = new Error(detail.slice(0, 240));
+    error.status = response.status;
+    throw error;
   }
   return payload || {};
 }
@@ -449,16 +451,29 @@ async function flushSentMarks() {
     const results = {};
     for (const [key, mark] of Object.entries(marks)) {
       try {
+        // Prefer the current saved config for the same service URL, so a
+        // token updated in the panel is picked up instead of retrying a
+        // stale snapshot forever. The stored snapshot is only a fallback
+        // for a service URL that is no longer the configured one.
+        const current = await readServiceConfig();
+        const config = current?.serviceUrl === mark.config?.serviceUrl && current.apiToken ? current : mark.config;
         const payload = await serviceRequest(`/api/messages/${encodeURIComponent(mark.id)}/sent`, {
           method: "POST",
           body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients, ...(mark.scheduledAt ? { scheduledAt: mark.scheduledAt } : {}) })
-        }, mark.config);
+        }, config);
         results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null };
         delete marks[key];
         await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
         publishSentConfirmation(mark.id, results[key].sentAt);
-      } catch (_) {
-        // Keep the marker for the next alarm or startup retry.
+      } catch (error) {
+        if (error?.status === 400 || error?.status === 404) {
+          // Definitive rejection: this marker will never be accepted, so
+          // drop it instead of retrying every minute forever. Transient
+          // failures (offline, 401 after a config change, 5xx) keep the
+          // marker for the next alarm or startup retry.
+          delete marks[key];
+          await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
+        }
       }
     }
     await setSentAlarm(Object.keys(marks).length > 0);
