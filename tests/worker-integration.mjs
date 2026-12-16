@@ -449,6 +449,15 @@ async function main() {
   r = await api('/api/templates', { method: 'POST', body: { name: 'x' } });
   check('templates POST 404', r.status === 404, r.status);
 
+  // Oversized raw body: the bounded read returns null past 256 KiB, so
+  // create and settings reject with 400 and the sent marker names the cause.
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'x'.repeat(300000), recipients: ['a@example.com'] } });
+  check('oversized create body rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages/123e4567-e89b-42d3-a456-426614174000/sent', { method: 'POST', body: { subject: 'x'.repeat(300000) } });
+  check('oversized sent body rejected 400', r.status === 400 && r.json && r.json.error === 'Request body too large', JSON.stringify(r.json));
+  r = await api('/api/settings', { method: 'PUT', body: { timezone: 'x'.repeat(300000) } });
+  check('oversized settings body rejected 400', r.status === 400, r.status);
+
   console.log('INTEGRATION RESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 }
