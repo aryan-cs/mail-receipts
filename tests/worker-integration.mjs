@@ -351,6 +351,24 @@ async function main() {
   check('unknown detail id 404', r.status === 404, r.status);
   r = await api('/api/messages/11111111-2222-4333-8444-555555555555/links');
   check('unknown links id 404', r.status === 404, r.status);
+
+  // Server-backed tracking toggles gate creation: global tracking off
+  // rejects new records, and link tracking off creates the record with
+  // no tracked links. Restore both afterwards for later runs in-process.
+  r = await api('/api/settings', { method: 'PUT', body: { globalTrackingEnabled: false } });
+  check('global tracking can be disabled', r.status === 200 && r.json.settings.globalTrackingEnabled === false, JSON.stringify(r.json && r.json.settings));
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Gate test', recipients: ['gate@example.com'] } });
+  check('create rejected 403 while global tracking off', r.status === 403, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { globalTrackingEnabled: true } });
+  check('global tracking restored', r.status === 200 && r.json.settings.globalTrackingEnabled === true, JSON.stringify(r.json && r.json.settings));
+  r = await api('/api/settings', { method: 'PUT', body: { linkTrackingEnabled: false } });
+  check('link tracking can be disabled', r.status === 200 && r.json.settings.linkTrackingEnabled === false, JSON.stringify(r.json && r.json.settings));
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'No links gate', recipients: ['gate@example.com'], links: [ORIG1] } });
+  check('create with link tracking off drops links', r.status === 201 && Array.isArray(r.json.links) && r.json.links.length === 0, JSON.stringify(r.json));
+  const gateDetail = await detail(r.json && r.json.id);
+  check('stored detail confirms no links', !!gateDetail && Array.isArray(gateDetail.links) && gateDetail.links.length === 0, JSON.stringify(gateDetail && gateDetail.links));
+  r = await api('/api/settings', { method: 'PUT', body: { linkTrackingEnabled: true } });
+  check('link tracking restored', r.status === 200 && r.json.settings.linkTrackingEnabled === true, JSON.stringify(r.json && r.json.settings));
   const dr = await api('/api/messages/' + msg.id);
   const firstClick = dr.json && dr.json.clicks && dr.json.clicks[0];
   check('detail payload excludes ip_hash and user_agent', !!firstClick && !dr.text.includes('ip_hash') && !dr.text.includes('user_agent') && !('ipHash' in firstClick) && !('userAgent' in firstClick), JSON.stringify(firstClick));
