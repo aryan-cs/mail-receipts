@@ -417,6 +417,75 @@ async function newPage(browser, scheme) {
     }
     {
       const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-navigation: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      await page.evaluate(() => {
+        const main = document.querySelector('[role="main"]');
+        if (!main) return;
+        main.innerHTML = `
+<h2>(no subject)</h2>
+<div class="adn"><div class="hx">
+<table><tbody><tr>
+<td><span class="gD" email="sam@example.com">Sam</span> <span class="g2">to me</span></td>
+<td class="gH VYc0jb"><div class="gK"><span class="g3" title="Tue, Dec 15, 2026, 8:45:00 AM">8:45 AM</span><span class="star" title="Star">*</span><span class="act" title="Reply">R</span></div></td>
+</tr></tbody></table>
+<div class="a3s">Thanks, got it.</div>
+</div></div>
+<div class="adn"><div class="hx">
+<table><tbody><tr>
+<td><span class="gD" email="aryan.cs.app@gmail.com">Aryan Gupta</span> <span class="g2">to Sam <span email="sam@example.com"></span></span></td>
+<td class="gH VYc0jb"><div class="gK"><span class="g3" title="Tue, Dec 15, 2026, 9:00:00 AM">9:00 AM</span><span class="star" title="Star">*</span><span class="act" title="Reply">R</span></div></td>
+</tr></tbody></table>
+<div class="a3s">Following up on the earlier note.</div>
+</div></div>
+<div class="adn"><div class="hx">
+<table><tbody><tr>
+<td><span class="gD" email="aryan.cs.app@gmail.com">Aryan Gupta</span> <span class="g2">to Aryan <span email="aryan.cs.app@gmail.com"></span></span></td>
+<td class="gH VYc0jb"><div class="gK"><span class="g3" title="Tue, Dec 15, 2026, 7:15:00 PM">7:15 PM</span><span class="star" title="Star">*</span><span class="act" title="Reply">R</span></div></td>
+</tr></tbody></table>
+<div class="a3s" style="display:none">Collapsed self-send.</div>
+</div></div>
+<div class="adn"><div class="hx">
+<table><tbody><tr>
+<td><span class="gD" email="aryan.cs.app@gmail.com">Aryan Gupta</span> <span class="g2">to Walker <span email="walker@example.com"></span></span></td>
+<td class="gH VYc0jb"><div class="gK"><span class="g3" title="Mon, Dec 14, 2026, 11:00:00 AM">Dec 14</span><span class="star" title="Star">*</span><span class="act" title="Reply">R</span></div></td>
+</tr></tbody></table>
+<div class="a3s">Still no record for this one.</div>
+</div></div>`;
+        document.title = '(no subject) - aryan.cs.app@gmail.com - Gmail';
+        location.hash = '#sent/QgrcFixtureReplyNav';
+      });
+      await page.waitForFunction(() => {
+        const rows = Array.from(document.querySelectorAll('.adn'));
+        const badges = rows.map(row => row.querySelector('.mail-view-own-thread-badge'));
+        return badges.filter(Boolean).length === 3 &&
+          !badges[0] &&
+          badges[1]?.dataset.checks === 'double-green' &&
+          badges[2]?.dataset.checks === 'single-gray' &&
+          badges[3]?.dataset.checks === 'question';
+      }, null, {timeout: 5000});
+      const navThread = await page.evaluate(() => {
+        const rows = Array.from(document.querySelectorAll('.adn'));
+        const badges = rows.map(row => row.querySelector('.mail-view-own-thread-badge'));
+        return {
+          rowHasBadge: badges.map(Boolean),
+          checks: badges.filter(Boolean).map(b => b.dataset.checks),
+          afterTime: badges.filter(Boolean).every(b => {
+            const host = b.parentElement;
+            const timeEl = host ? host.querySelector('span.g3') : null;
+            return Boolean(timeEl && b.previousSibling === timeEl);
+          })
+        };
+      });
+      check('thread navigation rerender keeps badges on sent replies only', JSON.stringify(navThread.rowHasBadge) === '[false,true,true,true]' && navThread.checks.join(',') === 'double-green,single-gray,question' && navThread.afterTime, JSON.stringify(navThread));
+      await page.screenshot({path: path.join(OUT, 'thread-navigation-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
       page.on('pageerror', e => errors.push('scheduled-search: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-scheduled-status.html') + '#search/in%3Ascheduled');
       await page.addScriptTag({path: CONTENT});
