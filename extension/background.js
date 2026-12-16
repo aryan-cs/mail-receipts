@@ -518,17 +518,28 @@ async function flushSentMarks() {
           body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients, ...(mark.scheduledAt ? { scheduledAt: mark.scheduledAt } : {}), ...(mark.rfcMessageId ? { rfcMessageId: mark.rfcMessageId } : {}) })
         }, config);
         results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null, rfcMessageId: payload.rfcMessageId ?? mark.rfcMessageId ?? null };
+        // Persist the removal before dropping the in-memory mark. If the
+        // storage write throws, the outer catch keeps the mark queued in
+        // both places and the retry alarm below stays set.
+        const remaining = { ...marks };
+        delete remaining[key];
+        await chrome.storage.local.set({ [PENDING_SENT_KEY]: remaining });
         delete marks[key];
-        await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
         publishSentConfirmation(mark.id, results[key].sentAt, results[key].rfcMessageId);
       } catch (error) {
         if (error?.status === 400 || error?.status === 404) {
           // Definitive rejection: this marker will never be accepted, so
           // drop it instead of retrying every minute forever. Transient
           // failures (offline, 401 after a config change, 5xx) keep the
-          // marker for the next alarm or startup retry.
-          delete marks[key];
-          await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
+          // marker for the next alarm or startup retry. A failed storage
+          // write also keeps the mark queued so the flush can finish and
+          // keep the retry alarm instead of aborting mid-loop.
+          try {
+            const remaining = { ...marks };
+            delete remaining[key];
+            await chrome.storage.local.set({ [PENDING_SENT_KEY]: remaining });
+            delete marks[key];
+          } catch (_) {}
         }
       }
     }

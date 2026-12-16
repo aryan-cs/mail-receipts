@@ -25,6 +25,7 @@ function extract(src, marker) {
 const src = fs.readFileSync(path.join(ROOT, 'extension', 'background.js'), 'utf8');
 
 const store = {};
+const storageControls = { failNextSet: false };
 const alarms = { created: [], cleared: [] };
 const sentMessages = [];
 const sandbox = {
@@ -34,7 +35,7 @@ const sandbox = {
   chrome: {
     storage: { local: {
       get: async (key) => ({ [key]: store[key] }),
-      set: async (obj) => { Object.assign(store, obj); }
+      set: async (obj) => { if (storageControls.failNextSet) { storageControls.failNextSet = false; throw new Error('storage write failed'); } Object.assign(store, obj); }
     } },
     alarms: {
       create: async (name) => { alarms.created.push(name); },
@@ -120,6 +121,34 @@ function marksLeft() { return store.pendingSentMarks || {}; }
   const sentBody = JSON.parse(bodies[0] || '{}');
   check('queue normalizes valid scheduledAt into flush body', sentBody.scheduledAt === '2026-12-20T15:00:00.000Z', bodies[0]);
   check('queued send returns confirmed sentAt', !!sent && sent.sentAt === '2026-12-20T15:00:00.000Z', JSON.stringify(sent));
+
+  // A storage write that fails after the POST succeeds must not clear
+  // the retry alarm while storage still holds the mark. The in-memory
+  // delete has to happen only after the write lands.
+  const flushQuietly = async () => { try { await sandbox.flushSentMarks(); } catch (_) {} };
+  seedMark({ serviceUrl: MARK_URL, apiToken: 'old-token' });
+  sandbox.__currentConfig = { serviceUrl: MARK_URL, apiToken: 'tok' };
+  sandbox.__handler = async () => ({ id: 'msg-1', sentAt: '2026-12-15T18:10:00.000Z' });
+  alarms.created.length = 0; alarms.cleared.length = 0; sentMessages.length = 0;
+  storageControls.failNextSet = true;
+  await flushQuietly();
+  check('failed storage write keeps the mark stored', Object.keys(marksLeft()).length === 1, JSON.stringify(marksLeft()));
+  check('failed storage write keeps the retry alarm', alarms.created.includes('mail-view-pending-sent') && !alarms.cleared.includes('mail-view-pending-sent'), JSON.stringify({ created: alarms.created, cleared: alarms.cleared }));
+  check('failed storage write does not publish confirmation', sentMessages.length === 0, JSON.stringify(sentMessages));
+  await sandbox.flushSentMarks();
+  check('recovery flush drops the mark and confirms', Object.keys(marksLeft()).length === 0 && sentMessages.some(m => m.type === 'SERVICE_SENT_CONFIRMED' && m.sentAt === '2026-12-15T18:10:00.000Z'), JSON.stringify(marksLeft()) + ' ' + JSON.stringify(sentMessages));
+
+  // Same ordering guard on the definitive-rejection branch: a failed
+  // write keeps the mark queued and the alarm set for the next retry.
+  seedMark({ serviceUrl: MARK_URL, apiToken: 'old-token' });
+  sandbox.__handler = async () => { const e = new Error('bad'); e.status = 400; throw e; };
+  alarms.created.length = 0; alarms.cleared.length = 0;
+  storageControls.failNextSet = true;
+  await flushQuietly();
+  check('failed storage write keeps definitively rejected mark stored', Object.keys(marksLeft()).length === 1, JSON.stringify(marksLeft()));
+  check('failed storage write keeps alarm after definitive rejection', alarms.created.includes('mail-view-pending-sent') && !alarms.cleared.includes('mail-view-pending-sent'), JSON.stringify({ created: alarms.created, cleared: alarms.cleared }));
+  await sandbox.flushSentMarks();
+  check('recovery flush drops definitively rejected mark', Object.keys(marksLeft()).length === 0, JSON.stringify(marksLeft()));
 
   console.log('PENDING SENT FLUSH RESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
