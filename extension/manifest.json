@@ -4,14 +4,15 @@
   "version": "0.1.0",
   "description": "See when your emails are opened.",
   "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
     "128": "icons/icon128.png"
   },
   "permissions": [
     "sidePanel",
     "storage",
     "notifications",
-    "alarms",
-    "tabs"
+    "alarms"
   ],
   "background": {
     "service_worker": "background.js"
@@ -21,9 +22,7 @@
     "default_icon": {
       "16": "icons/icon16.png",
       "48": "icons/icon48.png",
-      "128": "icons/icon128.png",
-      "256": "icons/icon256.png",
-      "512": "icons/icon512.png"
+      "128": "icons/icon128.png"
     }
   },
   "side_panel": {
@@ -44,19 +43,10 @@
       ],
       "js": [
         "content.js",
-        "compose.js"
-      ],
-      "run_at": "document_idle"
-    }
-  ],
-  "web_accessible_resources": [
-    {
-      "resources": [
+        "compose.js",
         "gmail-send-observer.js"
       ],
-      "matches": [
-        "https://mail.google.com/*"
-      ]
+      "run_at": "document_idle"
     }
   ]
 }
