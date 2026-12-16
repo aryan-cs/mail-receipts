@@ -59,6 +59,32 @@ async function main() {
   check('two links created', msg.links && msg.links.length === 2, JSON.stringify(msg.links));
   const link1 = msg.links[0], link2 = msg.links[1];
 
+  // Create idempotency: same clientRequestId replays the same record
+  const idemBody = { subject: 'Idem test', recipients: ['idem@example.com'], links: [ORIG1] };
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 'idem-test-key-0001' } });
+  check('idem create 201', r.status === 201 && !!r.json.id, JSON.stringify(r.json));
+  const idemFirst = r.json;
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 'idem-test-key-0001' } });
+  check('idem replay 200 same id', r.status === 200 && r.json.id === idemFirst.id, r.status + ' ' + JSON.stringify(r.json));
+  check('idem replay same links', r.json.links && r.json.links.length === 1 &&
+    r.json.links[0].id === idemFirst.links[0].id &&
+    r.json.links[0].redirectUrl === idemFirst.links[0].redirectUrl, JSON.stringify(r.json.links));
+  check('idem replay same pixel', r.json.pixelUrl === idemFirst.pixelUrl, r.json.pixelUrl);
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, subject: 'Different', clientRequestId: 'idem-test-key-0001' } });
+  check('idem key reuse different content 409', r.status === 409, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 'idem-test-key-0002' } });
+  check('idem new key new record', r.status === 201 && r.json.id !== idemFirst.id, r.status + ' ' + JSON.stringify(r.json));
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 12345 } });
+  check('idem numeric key 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 'bad key!' } });
+  check('idem bad-charset key 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody, clientRequestId: 'short' } });
+  check('idem too-short key 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody } });
+  const idemNoKey1 = r.json.id;
+  r = await api('/api/messages', { method: 'POST', body: { ...idemBody } });
+  check('no key still creates fresh records', r.status === 201 && r.json.id !== idemNoKey1, r.status);
+
   // Redirect before sent: exact URL, no click recorded
   let red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual' });
   check('pre-send redirect 302 exact', red.status === 302 && red.headers.get('location') === ORIG1, red.status + ' ' + red.headers.get('location'));

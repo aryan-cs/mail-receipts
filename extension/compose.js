@@ -1188,11 +1188,21 @@
       return null;
     }
     const links = effectiveLinkTracking(state) ? collectLinks(state) : [];
+    // Stable idempotency key for this exact content in this draft. A retry
+    // after a timed-out create reuses it and gets the same record back;
+    // any content change (subject, recipients, links) mints a fresh key.
+    const requestFingerprint = JSON.stringify([details.subject, details.recipients.slice().sort(), links]);
+    if (!state.createRequestId || state.createRequestFingerprint !== requestFingerprint) {
+      state.createRequestId = (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function")
+        ? crypto.randomUUID()
+        : "mv-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10) + "-" + Math.random().toString(36).slice(2, 10);
+      state.createRequestFingerprint = requestFingerprint;
+    }
     state.preparing = true;
     clearStatus(state);
     setStatus(state, "Preparing your tracker...");
     state.preparePromise = withTimeout(
-      messageRuntime(CREATE_MESSAGE, Object.assign({}, details, { links })),
+      messageRuntime(CREATE_MESSAGE, Object.assign({}, details, { links, clientRequestId: state.createRequestId })),
       PREPARE_TIMEOUT_MS,
       "The tracking service took too long to respond."
     )

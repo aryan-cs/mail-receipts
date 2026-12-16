@@ -570,9 +570,12 @@ async function handleServiceMessage(message) {
       const links = Array.isArray(message.links)
         ? message.links.filter(value => typeof value === "string").map(value => value.slice(0, 2048)).slice(0, 50)
         : [];
+      const clientRequestId = typeof message.clientRequestId === "string" && message.clientRequestId
+        ? message.clientRequestId.slice(0, 128)
+        : null;
       const payload = await serviceRequest("/api/messages", {
         method: "POST",
-        body: JSON.stringify({ subject, recipients, links })
+        body: JSON.stringify(clientRequestId ? { subject, recipients, links, clientRequestId } : { subject, recipients, links })
       });
       if (typeof payload.id !== "string" || typeof payload.pixelUrl !== "string") {
         throw new Error("The service did not return a tracking pixel.");

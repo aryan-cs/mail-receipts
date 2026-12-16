@@ -653,6 +653,33 @@ export default {
           (!Array.isArray(body.links) || body.links.length > 50 || !body.links.every(isSafeHttpUrl))) {
         return json({ error: 'Valid links are required' }, 400);
       }
+      let clientRequestId = null;
+      if (body.clientRequestId !== undefined && body.clientRequestId !== null) {
+        if (typeof body.clientRequestId !== 'string' ||
+            !/^[A-Za-z0-9][A-Za-z0-9_-]{7,127}$/.test(body.clientRequestId)) {
+          return json({ error: 'Invalid clientRequestId' }, 400);
+        }
+        clientRequestId = body.clientRequestId;
+      }
+      const replayFor = async (row) => {
+        const storedLinks = await env.DB.prepare('SELECT id, url FROM links WHERE message_id = ? ORDER BY rowid').bind(row.id).all();
+        return json({
+          id: row.id,
+          pixelUrl: `${url.origin}/p/${row.id}.gif`,
+          links: (storedLinks.results || []).map(link => ({ id: link.id, url: link.url, redirectUrl: `${url.origin}/r/${link.id}` }))
+        }, 200);
+      };
+      if (clientRequestId) {
+        const existing = await env.DB.prepare('SELECT id, subject, recipients FROM messages WHERE client_request_id = ?')
+          .bind(clientRequestId).first();
+        if (existing) {
+          const sameRecipients = JSON.stringify(body.recipients.map(x => x.trim())) === existing.recipients;
+          if (existing.subject !== body.subject.trim() || !sameRecipients) {
+            return json({ error: 'clientRequestId was already used for a different message' }, 409);
+          }
+          return replayFor(existing);
+        }
+      }
       const settings = await getSettings(env);
       if (!settings.globalTrackingEnabled) {
         return json({ error: 'Tracking is turned off in settings' }, 403);
@@ -663,12 +690,21 @@ export default {
       const wantedLinks = settings.linkTrackingEnabled ? (body.links || []) : [];
       const linkRows = wantedLinks.map(linkUrl => ({ id: crypto.randomUUID(), url: linkUrl }));
       const statements = [
-        env.DB.prepare(`INSERT INTO messages (id, subject, recipients, created_at)
-          VALUES (?, ?, ?, ?)`).bind(id, body.subject.trim(), JSON.stringify(recipients), createdAt),
+        env.DB.prepare(`INSERT INTO messages (id, subject, recipients, created_at, client_request_id)
+          VALUES (?, ?, ?, ?, ?)`).bind(id, body.subject.trim(), JSON.stringify(recipients), createdAt, clientRequestId),
         ...linkRows.map(link => env.DB.prepare(`INSERT INTO links (id, message_id, url, created_at)
           VALUES (?, ?, ?, ?)`).bind(link.id, id, link.url, createdAt))
       ];
-      await env.DB.batch(statements);
+      try {
+        await env.DB.batch(statements);
+      } catch (error) {
+        // Two concurrent creates with the same key can both pass the lookup.
+        // The unique index lets one win; replay the winner instead of failing.
+        if (!clientRequestId) throw error;
+        const raced = await env.DB.prepare('SELECT id FROM messages WHERE client_request_id = ?').bind(clientRequestId).first();
+        if (!raced) throw error;
+        return replayFor(raced);
+      }
       return json({
         id,
         pixelUrl: `${url.origin}/p/${id}.gif`,
