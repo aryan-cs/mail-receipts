@@ -133,6 +133,19 @@ try {
   Date.now = realDateNow;
 }
 
+// getBestTime must apply the same zone to its future-slot test that it
+// used to bucket opens. At 13:00Z on Monday 2026-01-05 it is 8:00 EST, so
+// a dense Monday 9am history still suggests today in zone mode; the old
+// fixed-offset future test would have skipped to next Monday.
+const mondayZoneOpens = Array.from({ length: 25 }, (_, i) => ({ opened_at: `2026-01-${String(5 + (i % 4) * 7).padStart(2, '0')}T14:00:00.000Z` }));
+try {
+  Date.now = () => Date.parse('2026-01-05T13:00:00.000Z');
+  const zoneBest = await getBestTime(calEnv(mondayZoneOpens, []), 0, 'America/New_York');
+  check('best-time zone future slot uses zone time', zoneBest.source === 'history' && zoneBest.suggestions[0] && zoneBest.suggestions[0].date === '2026-01-05' && zoneBest.suggestions[0].weekday === 1 && zoneBest.suggestions[0].hour === 9 && zoneBest.suggestions[0].opens === 25, JSON.stringify(zoneBest.suggestions[0]));
+} finally {
+  Date.now = realDateNow;
+}
+
 // Token comparison: exact matches pass, everything else fails closed.
 check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
 check('token different same length', tokenEquals('test-token-locam', 'test-token-local') === false);

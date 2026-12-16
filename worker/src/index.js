@@ -323,14 +323,26 @@ async function getBestTime(env, offsetMinutes, timeZone = null) {
     matrix[weekday][hour] += 1;
     sampleSize += 1;
   }
-  const nowLocalMs = Date.now() + offset * 60_000;
-  const nowLocal = new Date(nowLocalMs);
+  const nowMs = Date.now();
+  const nowLocalParts = analyticsLocalParts(nowMs, offset, timeZone);
+  function localDateParts(add) {
+    const d = new Date(Date.UTC(nowLocalParts.year, nowLocalParts.month - 1, nowLocalParts.day + add));
+    return {
+      year: d.getUTCFullYear(), month: d.getUTCMonth() + 1, day: d.getUTCDate(),
+      weekday: d.getUTCDay(),
+      dateStr: bestTimeDateString(d.getUTCFullYear(), d.getUTCMonth() + 1, d.getUTCDate()),
+    };
+  }
+  function slotUtcMs(day, hour) {
+    if (timeZone) return zonedSlotUtcMs([day.year, day.month, day.day], hour, timeZone);
+    return Date.UTC(day.year, day.month - 1, day.day, hour, 0, 0) - offset * 60_000;
+  }
   function nextOccurrence(weekday, hour) {
     for (let add = 0; add < 15; add += 1) {
-      const candidate = new Date(Date.UTC(nowLocal.getUTCFullYear(), nowLocal.getUTCMonth(), nowLocal.getUTCDate() + add, hour, 0, 0));
-      if (candidate.getUTCDay() !== weekday) continue;
-      if (candidate.getTime() <= nowLocalMs + 30 * 60_000) continue;
-      return bestTimeDateString(candidate.getUTCFullYear(), candidate.getUTCMonth() + 1, candidate.getUTCDate());
+      const day = localDateParts(add);
+      if (day.weekday !== weekday) continue;
+      if (slotUtcMs(day, hour) <= nowMs + 30 * 60_000) continue;
+      return day.dateStr;
     }
     return null;
   }
@@ -368,10 +380,10 @@ async function getBestTime(env, offsetMinutes, timeZone = null) {
     // Fallback slots only: the next business mornings. These are not derived
     // from recorded opens and are never labelled as history.
     for (let add = 1; suggestions.length < 3 && add < 8; add += 1) {
-      const candidate = new Date(Date.UTC(nowLocal.getUTCFullYear(), nowLocal.getUTCMonth(), nowLocal.getUTCDate() + add, 9, 0, 0));
-      const weekday = candidate.getUTCDay();
+      const day = localDateParts(add);
+      const weekday = day.weekday;
       if (weekday === 0 || weekday === 6) continue;
-      if (candidate.getTime() <= nowLocalMs + 30 * 60_000) continue;
+      if (slotUtcMs(day, 9) <= nowMs + 30 * 60_000) continue;
       const suggestion = suggestionFor(weekday, 9, null, 'fallback');
       if (suggestion) suggestions.push(suggestion);
     }
