@@ -1,0 +1,84 @@
+# Gmail Receipts completion checklist
+
+This is the active scope requested by Aryan on December 15, 2026. Follow it alongside the functional inventory in full-feature-parity-plan.md. Current user-approved UI takes precedence over older vendor screenshots and compose descriptions.
+
+## Goal and working agreement
+
+Finish and verify the tracking, identity, notification, threading, timezone, and Gmail UI fixes below. Work autonomously through diagnosis, implementation, focused regression checks, deployment, and user-visible verification. Commit scoped changes and push master regularly. Continue independent work while resolving dependencies. Report genuine blockers with the missing capability and evidence. Record incomplete checks honestly and keep the goal active until its completion conditions hold, subject to the goal tool's status rules.
+
+Use the existing free thread and its configured model. Routine work proceeds independently. Ask the paid thread for help only when a specific blocker requires it. Maintain this checklist with evidence links and concise findings. A successful build or simulated event alone cannot establish live email delivery.
+
+Before editing, inspect current master and local changes. Preserve other work and merge narrowly. The approved compose implementation is present in commit 8b028e2 and the question-mark alignment fix in 58cd5d9. Later commits can contain valid functional fixes. Avoid restoring an entire old file over newer work.
+
+## 1. Reproduce and explain the reported failures
+
+- [ ] Investigate the newly sent message shown as `(no subject) - test 2`, addressed to Aryan, which remains a question mark.
+- [ ] Establish whether this particular send has a tracking record, pixel, confirmed sent time, and trustworthy Gmail message identity. Distinguish missing tracking from display matching failure.
+- [ ] Reproduce the transient disappearance or blinking of Sent badges. Check DOM replacement, cache races, observer loops, multiple script instances, loading states, and delayed send confirmation.
+- [ ] Trace reported unreliable open detection and email alerts. Existing notification screenshots establish that some alerts arrived, while event accuracy and current reliability remain unverified.
+- [ ] Keep a short finding log identifying observed cause, fix, regression check, and unresolved limitation for each failure.
+
+## 2. Tracking identity and lifecycle
+
+- [ ] Support empty subjects and Gmail's displayed `(no subject)` consistently. Do not match a message using subject alone.
+- [ ] Prefer verified Gmail/message identity. Handle display names versus email addresses and repeated sends to the same recipient with identical or blank subjects. Ambiguous evidence must retain an unknown status.
+- [ ] Filter by folder and send/schedule eligibility before choosing a candidate. Check pagination beyond the first service page.
+- [ ] Verify ordinary Send, keyboard Send, scheduled send, reschedule, cancellation, Undo, retries, offline recovery, and two simultaneous drafts.
+- [ ] Preserve original per-message state through Gmail editor/footer replacement. Treat the Gemini editable prompt as a separate field within the same draft.
+- [ ] Prevent pre-send image requests and future scheduled messages from producing premature engagement. Inspect self-open and proxy-fetch behavior using the actual event path.
+
+## 3. Checkmarks in lists and opened conversations
+
+- [ ] Confirmed tracked send without engagement displays one green check and one muted companion using the existing Material done_all paths.
+- [ ] A recorded eligible open or click displays both checks green. Future scheduled sends display a clock. Unknown/unmatched messages display a question mark.
+- [ ] Pending or undone drafts never appear successfully sent or opened.
+- [ ] Verify event-driven transitions in an already-open Sent list and conversation, with matching counts and activity timeline.
+- [ ] Use the reverse-engineer-anything skill to inspect Mailsuite's shipped opened-message feature and runtime where available. Reuse existing package/evidence references from the parity plan. Retain observations, inferences, and coverage limits.
+- [ ] Add our service-backed checks to each appropriate message header in the opened conversation, including collapsed and expanded messages, replies, multiple sent messages, blank subjects, navigation, and rerenders.
+- [ ] Reuse the approved glyphs and tracking details interaction. Keep controls associated with the correct individual message.
+- [ ] Align question, single-green and double-green states with native checkbox/star geometry in compact and attachment rows. Validate neutral colors in light/dark and hover states.
+- [ ] Keep stable badge nodes across ordinary cache updates. Record at least three seconds during relevant DOM changes and inspect frames for disappearance and movement.
+
+## 4. Link tracking
+
+- [ ] Verify the real chain from default-on compose preference through eligible link capture, redirect URL insertion, safe redirect, persisted click event, notification, and UI refresh.
+- [ ] Test multiple links, edits after preparation, turning tracking off/on, retry, scheduled send and pre-send requests. Preserve original query strings and fragments.
+- [ ] Preserve the existing signature/quoted-history exclusions. Confirm final outbound links agree with the selected per-message preference.
+- [ ] Verify click counts, timestamps, timeline entries, side-panel refresh and double-green status using a controlled destination and isolated records.
+- [ ] Avoid arbitrary user links with side effects. Do not send test email to original recipients without explicit authorization. Clearly distinguish isolated service tests from recipient-delivery verification.
+
+## 5. Alerts, reminders, and original-thread delivery
+
+- [ ] Trace pixel ingestion through eligible event persistence, queued alert, provider acceptance, retry/dedup and actual received notification.
+- [ ] Verify immediate desktop alerts and email notification for the first eligible open under existing product settings. Preserve the event-driven refresh path.
+- [ ] Verify unopened reminders at 24, 48 and 72 hours after actual send or scheduled send time, including DST boundaries, delayed jobs, retries and concurrent processing. Stop reminders after eligible engagement according to the intended policy.
+- [ ] Send notification email only to the verified owner of the sending account. Keep Cc and Bcc empty. Never reply-all to the original recipients.
+- [ ] Attach notifications to the original sent conversation using verified original RFC Message-ID, References/In-Reply-To, and compatible original subject. Gmail UI thread IDs are not RFC Message-IDs.
+- [ ] Avoid merging unrelated blank-subject notifications into one generic `Opened: (No subject)` thread. Verify actual thread placement in Gmail.
+- [ ] If the required original headers cannot be obtained with existing access, finish all independent work and identify the precise permission/API dependency. Do not fabricate threading by changing only the subject.
+- [ ] A bounded notification delivery test to the existing verified owner is authorized. Keep test records and counters isolated and document any retained test message.
+
+## 6. Dynamic local time
+
+- [ ] Detect browser locale and IANA timezone with Intl.DateTimeFormat().resolvedOptions(). Persist them additively for server-generated email and synchronize on startup, settings refresh, and timezone changes.
+- [ ] Store event instants in UTC and format readable dates in the detected zone, including a short timezone label. Example output is Dec 15, 2026, 7:15 PM EST when that locale and zone apply.
+- [ ] Apply the formatter consistently to notification email, reminders, timeline, details and relevant scheduling displays. Avoid raw ISO strings in user-facing timestamps.
+- [ ] Test multiple zones, DST at event time, old records, invalid/missing zone, and Worker delivery while Chrome is closed. Do not hard-code a timezone or fixed UTC offset.
+
+## 7. Approved interface and configuration
+
+- [ ] Keep icon-only Read Receipts, Link Tracking and Schedule Send in Gmail's native action group immediately before More options.
+- [ ] Use the plain receipt icon in both states, web_traffic, and calendar. Selected background is a 28px pale-blue tile with 8px corners on 32px centers. Preserve borderless focus feedback and accessible names/tooltips.
+- [ ] Keep both tracking features on by default. Per-draft opt-outs affect that message. Preserve intentional global settings.
+- [ ] Keep outgoing messages free of watermark, advertising, logo or tracking footer.
+- [ ] Preserve extension directory/ID, serviceConfig, Worker address and saved API token. Updates must require no credential regeneration or resaving.
+- [ ] Preserve the existing side panel, read-only vendor adapters, account isolation and functional data surfaces. Older inventory entries for labeled compose pills, switches and separate rows are historical reference.
+
+## Completion evidence
+
+- [ ] Every reported defect has a verified fix or a specific external dependency recorded beside it.
+- [ ] Relevant code checks and focused regression tests pass. Visual evidence covers normal Gmail structure, editable Gemini prompt, both themes and required status states.
+- [ ] Deployed Worker and installed extension versions are identified. Verify the exact loaded build before attributing browser behavior to a fix.
+- [ ] Explain any manual reload or access step explicitly. Never claim live verification from a fixture alone.
+- [ ] Reconcile remaining adopted MV-01 through MV-12 items from the parity plan against current implementation. Keep explicitly deferred commercial or identity-dependent functionality outside this fix goal.
+- [ ] Give Aryan a concise completion report with commits, deployment result, proof of tracking/redirect/notification/thread placement, screenshots or video, and any unresolved checks. Mark the goal complete only when its objective is satisfied.
