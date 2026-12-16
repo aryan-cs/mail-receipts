@@ -8,6 +8,14 @@ Finish and verify the tracking, identity, notification, threading, timezone, and
 
 Use the existing free thread and its configured model. Routine work proceeds independently. Ask the paid thread for help only when a specific blocker requires it. Maintain this checklist with evidence links and concise findings. A successful build or simulated event alone cannot establish live email delivery.
 
+### When a live check stops making progress
+
+1. Name the exact value that is missing and trace it through each boundary from Gmail compose, the extension, the Worker, and the Gmail conversation. Record the first boundary where it disappears, including the loaded extension version and the actual response or error.
+2. Change one cause at that boundary and rerun the smallest check that can distinguish success from failure. After two attempts with identical evidence, change the probe or implementation route. Repeating the same fixture and changing selectors without a new observation does not advance the goal.
+3. Ask an available reviewer for one focused diagnosis when the failing boundary remains unclear. Continue independent checklist work while that review runs. Keep a private log of hypotheses tested and evidence so a new turn does not repeat them.
+4. Treat an incoming Gmail Receipts alert as a separate message when inspecting the conversation. Match the original outgoing message to its tracking record before investigating its Message-ID. Confirm the persisted ID and private reply with live Gmail and Worker evidence.
+5. Mark the goal blocked only when a specific outside dependency prevents every useful authorized step. Identify that dependency, the observed failure, and the independent work already completed. A repeated software failure by itself calls for a different investigation.
+
 Before editing, inspect current master and local changes. Preserve other work and merge narrowly. The approved compose implementation is present in commit 8b028e2 and the question-mark alignment fix in 58cd5d9. Later commits can contain valid functional fixes. Avoid restoring an entire old file over newer work.
 
 ## 1. Reproduce and explain the reported failures
