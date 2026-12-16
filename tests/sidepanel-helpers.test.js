@@ -10,7 +10,7 @@ import vm from "node:vm";
 
 const src = fs.readFileSync(new URL("../extension/sidepanel.js", import.meta.url), "utf8");
 const start = src.indexOf("function isGmailUrl(url) {");
-const end = src.indexOf("\nasync function loadServiceRows()");
+const end = src.indexOf("\nelements.refreshButton.addEventListener('click', refreshAll);");
 assert.ok(start >= 0 && end > start, "sidepanel extraction markers missing");
 const bodySrc = src.slice(start, end);
 
@@ -29,7 +29,17 @@ class FakeNode {
     this.checked = false;
     this.disabled = false;
     this.value = "";
+    this.open = false;
+    this.focusCalls = 0;
+    const classes = new Set();
+    this.classList = {
+      add: (c) => classes.add(c),
+      remove: (c) => classes.delete(c),
+      toggle: (c, force) => { if (force === undefined ? !classes.has(c) : force) classes.add(c); else classes.delete(c); },
+      contains: (c) => classes.has(c),
+    };
   }
+  focus() { this.focusCalls += 1; }
   append(...nodes) {
     for (const n of nodes) {
       if (!n) continue;
@@ -81,6 +91,9 @@ const elements = {
   globalTrackingToggle: el(), linkTrackingToggle: el(), autoTrackToggle: el(),
   reminder24Toggle: el(), reminder48Toggle: el(), reminder72Toggle: el(),
   trackingPrefsMessage: el(),
+  refreshButton: el(), serviceSettings: el(), serviceRefreshButton: el(),
+  saveServiceButton: el(), serviceToken: el({ value: "" }), serviceConfigForm: el(),
+  serviceDescription: el(),
 };
 
 const toggleEls = [
@@ -92,20 +105,33 @@ const state = {
   snapshot: null, filter: "all", serviceConfig: null, serviceRows: [],
   serviceDetails: {}, settingsLoaded: false, settingsGeneration: 0,
   serviceFilter: "all", serviceSearchText: "",
+  generation: 0, serviceGeneration: 0, activeTabId: null,
 };
 
 let sendBehavior = async () => ({ ok: true, data: {} });
 const sentMessages = [];
+let permissionResult = true;
+const permissionRequests = [];
+let tabQueryResult = [];
+let tabSendBehavior = async () => { throw new Error("no content script"); };
 const chrome = {
   runtime: {
     sendMessage: (msg) => { sentMessages.push(msg); return sendBehavior(msg); },
   },
+  permissions: {
+    request: async (perms) => { permissionRequests.push(perms); return permissionResult; },
+  },
+  tabs: {
+    query: async () => tabQueryResult,
+    sendMessage: async () => tabSendBehavior(),
+  },
 };
 
-const sandbox = { URL, chrome, document: fakeDocument, elements, state, console };
+const sandbox = { URL, chrome, document: fakeDocument, elements, state, console, setTimeout, clearTimeout };
 vm.createContext(sandbox);
 vm.runInContext(bodySrc, sandbox, { filename: "sidepanel-extract.js" });
 const realServiceRequest = sandbox.serviceRequest;
+const realLoadServiceRows = sandbox.loadServiceRows;
 
 let passed = 0;
 let failed = 0;
@@ -140,9 +166,20 @@ function resetAll() {
   state.snapshot = null; state.filter = "all"; state.serviceConfig = null;
   state.serviceRows = []; state.serviceDetails = {}; state.settingsLoaded = false;
   state.settingsGeneration = 0; state.serviceFilter = "all"; state.serviceSearchText = "";
+  state.generation = 0; state.serviceGeneration = 0; state.activeTabId = null;
   for (const t of toggleEls) { t.checked = false; t.disabled = false; }
   elements.serviceUrl.value = "";
   sandbox.serviceRequest = realServiceRequest;
+  sandbox.loadServiceRows = realLoadServiceRows;
+  elements.serviceSettings.open = false;
+  elements.serviceToken.value = "";
+  elements.saveServiceButton.disabled = false;
+  elements.saveServiceButton.textContent = "";
+  elements.serviceRefreshButton.disabled = false;
+  permissionResult = true;
+  permissionRequests.length = 0;
+  tabQueryResult = [];
+  tabSendBehavior = async () => { throw new Error("no content script"); };
   sendBehavior = async () => ({ ok: true, data: {} });
   sentMessages.length = 0;
 }
@@ -818,6 +855,284 @@ await acheck("renderServiceRows renders filtered rows and empty states", () => {
   sandbox.renderServiceRows([]);
   assert.equal(elements.serviceEmptyTitle.textContent, "No tracked messages yet");
   assert.equal(elements.serviceListDescription.textContent, "Records from your configured service");
+});
+
+
+await acheck("loadServiceRows gates missing URL, token, and permission without requests", async () => {
+  resetAll();
+  let calls = 0;
+  sandbox.serviceRequest = async () => { calls += 1; return { rows: [] }; };
+  state.serviceConfig = null;
+  await sandbox.loadServiceRows();
+  assert.equal(calls, 0);
+  assert.equal(elements.serviceSettings.open, true);
+  assert.equal(elements.serviceState.textContent, "Not configured");
+  assert.equal(elements.serviceEmptyTitle.textContent, "Set up your service");
+  assert.equal(elements.serviceRefreshButton.disabled, false);
+
+  state.serviceConfig = { serviceUrl: "https://svc.example", hasApiToken: false, permissionGranted: true };
+  elements.serviceSettings.open = false;
+  await sandbox.loadServiceRows();
+  assert.equal(calls, 0);
+  assert.equal(elements.serviceState.textContent, "Token needed");
+  assert.equal(elements.serviceEmptyTitle.textContent, "Add an API token");
+
+  state.serviceConfig = { serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: false };
+  elements.serviceSettings.open = false;
+  await sandbox.loadServiceRows();
+  assert.equal(calls, 0);
+  assert.equal(elements.serviceSettings.open, true);
+  assert.equal(elements.serviceState.textContent, "Permission needed");
+  assert.equal(elements.serviceEmptyTitle.textContent, "Allow service access");
+});
+
+await acheck("loadServiceRows success stores rows, clears cached details, and renders live state", async () => {
+  resetAll();
+  const past = new Date(Date.now() - 60000).toISOString();
+  const rows = [{ id: "m1", subject: "Hello", recipients: ["person@example.com"], openCount: 1, clickCount: 0, sentAt: past }];
+  const seen = [];
+  state.serviceConfig = {
+    serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: true,
+    connected: true, deliverySupported: true,
+  };
+  state.serviceDetails = { stale: { detail: { openCount: 0 } } };
+  sandbox.serviceRequest = async (type) => {
+    seen.push(type);
+    if (type === "SERVICE_LIST") return { rows };
+    if (type === "SERVICE_GET_SETTINGS") return fullSettings();
+    throw new Error("unexpected " + type);
+  };
+  await sandbox.loadServiceRows();
+  await flush();
+  assert.equal(state.serviceRows, rows);
+  assert.deepEqual(Object.keys(state.serviceDetails), []);
+  assert.equal(elements.serviceSettings.open, false);
+  assert.equal(elements.serviceState.textContent, "Live updates on");
+  assert.equal(elements.serviceMessageList.children.length, 1);
+  assert.equal(elements.serviceDescription.textContent, "Live opens and reminders from your tracking service.");
+  assert.ok(seen.includes("SERVICE_LIST"));
+  assert.ok(seen.includes("SERVICE_GET_SETTINGS"));
+});
+
+await acheck("loadServiceRows transient failure keeps the last loaded rows", async () => {
+  resetAll();
+  const kept = [{ id: "kept", subject: "Kept", recipients: [], openCount: 0, clickCount: 0, sentAt: new Date(Date.now() - 60000).toISOString() }];
+  state.serviceRows = kept;
+  state.serviceConfig = { serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: true };
+  sandbox.serviceRequest = async () => { throw new Error("network down"); };
+  await sandbox.loadServiceRows();
+  assert.equal(state.serviceRows, kept);
+  assert.equal(elements.serviceState.textContent, "Unavailable");
+  assert.ok(elements.serviceConfigMessage.textContent.includes("network down"));
+  assert.ok(elements.serviceConfigMessage.textContent.includes("Showing the last loaded list."));
+  assert.equal(elements.serviceListDescription.textContent, "Showing the last loaded list; the refresh failed.");
+});
+
+await acheck("loadServiceRows auth failure clears rows and shows the error", async () => {
+  resetAll();
+  state.serviceRows = [{ id: "old", subject: "Old", recipients: [], openCount: 0, clickCount: 0, sentAt: new Date(Date.now() - 60000).toISOString() }];
+  state.serviceConfig = { serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: true };
+  const authError = new Error("bad token");
+  authError.status = 401;
+  sandbox.serviceRequest = async () => { throw authError; };
+  await sandbox.loadServiceRows();
+  assert.equal(state.serviceRows.length, 0);
+  assert.equal(elements.serviceSettings.open, true);
+  assert.equal(elements.serviceEmptyTitle.textContent, "Could not load service messages");
+  assert.equal(elements.serviceEmptyDescription.textContent, "bad token");
+  assert.equal(elements.svcTotalCount.textContent, "0");
+});
+
+await acheck("loadServiceRows stale generation keeps prior rows and leaves refresh disabled", async () => {
+  resetAll();
+  const kept = [{ id: "kept", subject: "Kept", recipients: [], openCount: 0, clickCount: 0, sentAt: new Date(Date.now() - 60000).toISOString() }];
+  const fresh = [{ id: "fresh", subject: "Fresh", recipients: [], openCount: 2, clickCount: 0, sentAt: new Date(Date.now() - 60000).toISOString() }];
+  state.serviceRows = kept;
+  state.serviceConfig = { serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: true };
+  sandbox.serviceRequest = async () => {
+    state.serviceGeneration += 1;
+    return { rows: fresh };
+  };
+  await sandbox.loadServiceRows();
+  assert.equal(state.serviceRows, kept);
+  assert.equal(elements.serviceRefreshButton.disabled, true);
+});
+
+await acheck("loadServiceConfig with a saved URL stores config and loads rows", async () => {
+  resetAll();
+  const savedConfig = {
+    serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: true,
+    connected: true, deliverySupported: true,
+  };
+  let loadCalls = 0;
+  sandbox.loadServiceRows = async () => { loadCalls += 1; };
+  sandbox.serviceRequest = async (type) => {
+    if (type === "SERVICE_GET_CONFIG") return savedConfig;
+    if (type === "SERVICE_GET_SETTINGS") return fullSettings();
+    throw new Error("unexpected " + type);
+  };
+  await sandbox.loadServiceConfig();
+  await flush();
+  assert.equal(state.serviceConfig, savedConfig);
+  assert.equal(elements.serviceUrl.value, "https://svc.example");
+  assert.equal(loadCalls, 1);
+});
+
+await acheck("loadServiceConfig without a URL opens setup and skips row loading", async () => {
+  resetAll();
+  let loadCalls = 0;
+  sandbox.loadServiceRows = async () => { loadCalls += 1; };
+  const emptyConfig = { serviceUrl: "", hasApiToken: false, permissionGranted: true, deliverySupported: true };
+  sandbox.serviceRequest = async (type) => {
+    if (type === "SERVICE_GET_CONFIG") return emptyConfig;
+    if (type === "SERVICE_GET_SETTINGS") return fullSettings();
+    throw new Error("unexpected " + type);
+  };
+  await sandbox.loadServiceConfig();
+  assert.equal(loadCalls, 0);
+  assert.equal(elements.serviceSettings.open, true);
+  assert.equal(elements.serviceState.textContent, "Not configured");
+  assert.equal(elements.serviceEmptyTitle.textContent, "Set up your service");
+});
+
+await acheck("loadServiceConfig failure reports unavailable setup status", async () => {
+  resetAll();
+  sandbox.serviceRequest = async () => { throw new Error("config boom"); };
+  await sandbox.loadServiceConfig();
+  assert.equal(state.serviceConfig, null);
+  assert.equal(elements.serviceSettings.open, true);
+  assert.equal(elements.serviceState.textContent, "Unavailable");
+  assert.equal(elements.serviceEmptyTitle.textContent, "Setup status unavailable");
+  assert.equal(elements.serviceConfigMessage.textContent, "config boom");
+});
+
+await acheck("saveServiceConfig rejects bad URL and missing token before permissions", async () => {
+  resetAll();
+  elements.serviceUrl.focusCalls = 0;
+  elements.serviceToken.focusCalls = 0;
+  const event = { preventDefault: () => {} };
+
+  state.serviceConfig = null;
+  elements.serviceUrl.value = "not a url";
+  elements.serviceToken.value = "tok";
+  await sandbox.saveServiceConfig(event);
+  assert.equal(elements.serviceConfigMessage.textContent, "Enter a valid service URL.");
+  assert.equal(elements.serviceConfigMessage.dataset.state, "error");
+  assert.ok(elements.serviceUrl.focusCalls >= 1);
+  assert.equal(permissionRequests.length, 0);
+
+  elements.serviceUrl.value = "https://svc.example";
+  elements.serviceToken.value = "";
+  await sandbox.saveServiceConfig(event);
+  assert.equal(elements.serviceConfigMessage.textContent, "Enter an API token for this service URL.");
+  assert.ok(elements.serviceToken.focusCalls >= 1);
+  assert.equal(permissionRequests.length, 0);
+
+  state.serviceConfig = { serviceUrl: "https://other.example", hasApiToken: true };
+  elements.serviceToken.value = "   ";
+  await sandbox.saveServiceConfig(event);
+  assert.equal(elements.serviceConfigMessage.textContent, "Enter an API token for this service URL.");
+  assert.equal(permissionRequests.length, 0);
+});
+
+await acheck("saveServiceConfig same-URL blank token keeps saved token flow and reloads rows", async () => {
+  resetAll();
+  const savedConfig = {
+    serviceUrl: "https://svc.example", hasApiToken: true, permissionGranted: true,
+    connected: true, deliverySupported: true,
+  };
+  const seen = [];
+  let loadCalls = 0;
+  state.serviceConfig = savedConfig;
+  elements.serviceUrl.value = "https://svc.example";
+  elements.serviceToken.value = "   ";
+  permissionResult = true;
+  sandbox.loadServiceRows = async () => { loadCalls += 1; };
+  sandbox.serviceRequest = async (type, payload = {}) => {
+    seen.push({ type, payload });
+    if (type === "SERVICE_CONFIGURE") return {};
+    if (type === "SERVICE_GET_CONFIG") return savedConfig;
+    if (type === "SERVICE_GET_SETTINGS") return fullSettings();
+    throw new Error("unexpected " + type);
+  };
+  await sandbox.saveServiceConfig({ preventDefault: () => {} });
+  await flush();
+  assert.equal(permissionRequests.length, 1);
+  assert.equal(permissionRequests[0].origins[0], "https://svc.example/*");
+  const configure = seen.find((entry) => entry.type === "SERVICE_CONFIGURE");
+  assert.ok(configure);
+  assert.equal(configure.payload.apiToken, "");
+  assert.equal(configure.payload.serviceUrl, "https://svc.example");
+  assert.equal(elements.serviceToken.value, "");
+  assert.equal(elements.serviceConfigMessage.textContent, "Service configuration saved.");
+  assert.equal(loadCalls, 1);
+  assert.equal(elements.saveServiceButton.disabled, false);
+  assert.equal(elements.saveServiceButton.textContent, "Save service");
+});
+
+await acheck("saveServiceConfig permission denial does not configure and restores the button", async () => {
+  resetAll();
+  const seen = [];
+  state.serviceConfig = null;
+  elements.serviceUrl.value = "https://svc.example";
+  elements.serviceToken.value = "tok";
+  permissionResult = false;
+  sandbox.serviceRequest = async (type) => { seen.push(type); return {}; };
+  await sandbox.saveServiceConfig({ preventDefault: () => {} });
+  assert.equal(permissionRequests.length, 1);
+  assert.equal(seen.filter((type) => type === "SERVICE_CONFIGURE").length, 0);
+  assert.ok(elements.serviceConfigMessage.textContent.includes("was not granted"));
+  assert.equal(elements.saveServiceButton.disabled, false);
+  assert.equal(elements.saveServiceButton.textContent, "Save service");
+});
+
+await acheck("refreshGmail sent snapshot updates counts and clears busy state", async () => {
+  resetAll();
+  tabQueryResult = [{ id: 42 }];
+  tabSendBehavior = async () => ({
+    type: "SNAPSHOT",
+    view: "sent",
+    url: "https://mail.google.com/mail/u/0/#sent",
+    capturedAt: Date.now(),
+    rows: [
+      { status: "opened", subject: "Opened", openCount: 2 },
+      { status: "tracked", subject: "Waiting", openCount: 0 },
+    ],
+  });
+  await sandbox.refreshGmail();
+  assert.equal(state.activeTabId, 42);
+  assert.equal(elements.openedCount.textContent, "1");
+  assert.equal(elements.waitingCount.textContent, "1");
+  assert.equal(elements.summary.hidden, false);
+  assert.equal(elements.messageList.children.length, 2);
+  assert.equal(elements.refreshButton.disabled, false);
+  assert.equal(elements.refreshButton.classList.contains("is-busy"), false);
+});
+
+await acheck("refreshGmail falls back to the start empty state without a Gmail tab reply", async () => {
+  resetAll();
+  tabQueryResult = [];
+  await sandbox.refreshGmail();
+  assert.equal(state.activeTabId, null);
+  assert.equal(elements.emptyTitle.textContent, "Open Gmail to get started");
+  assert.equal(elements.refreshButton.disabled, false);
+
+  resetAll();
+  tabQueryResult = [{ id: 7 }];
+  await sandbox.refreshGmail();
+  assert.equal(elements.emptyTitle.textContent, "Open Gmail to get started");
+  assert.equal(elements.refreshButton.disabled, false);
+});
+
+await acheck("queueServiceRefresh coalesces rapid calls into one load", async () => {
+  resetAll();
+  let calls = 0;
+  sandbox.loadServiceRows = async () => { calls += 1; };
+  sandbox.queueServiceRefresh();
+  sandbox.queueServiceRefresh();
+  sandbox.queueServiceRefresh();
+  await new Promise((resolve) => setTimeout(resolve, 300));
+  assert.equal(calls, 1);
 });
 
 console.log("");
