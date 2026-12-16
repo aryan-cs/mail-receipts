@@ -286,9 +286,11 @@ async function serviceRequest(type, payload = {}) {
   if (!globalThis.chrome?.runtime?.sendMessage) throw new Error('Extension messaging is unavailable.');
   const response = await chrome.runtime.sendMessage({type, ...payload});
   if (!response || response.ok !== true) {
-    throw new Error(typeof response?.error === 'string' && response.error.trim()
+    const error = new Error(typeof response?.error === 'string' && response.error.trim()
       ? response.error
       : 'The tracking service did not return a usable response.');
+    if (Number.isFinite(response?.status)) error.status = response.status;
+    throw error;
   }
   return response.data;
 }
@@ -708,6 +710,17 @@ async function loadServiceRows() {
     void loadTrackingSettings();
   } catch (error) {
     if (generation !== state.serviceGeneration) return;
+    const keptRows = Array.isArray(state.serviceRows) ? state.serviceRows : [];
+    const authFailure = error?.status === 401 || error?.status === 403;
+    if (keptRows.length && !authFailure) {
+      // Transient failure: keep the last good list on screen and say so,
+      // instead of blanking tracked mail the user was just looking at.
+      // Auth failures still clear, since the saved credentials may be wrong.
+      setServiceState('Unavailable', 'warning');
+      setServiceMessage(`${error.message || 'Could not refresh the service list.'} Showing the last loaded list.`, 'error');
+      elements.serviceListDescription.textContent = 'Showing the last loaded list; the refresh failed.';
+      return;
+    }
     state.serviceRows = [];
     renderServiceStats([]);
     setTrackingPrefsEnabled(false);

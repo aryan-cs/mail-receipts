@@ -39,6 +39,7 @@ async function launch() {
         timeline: [{ type: 'created', at: '2026-12-15T13:00:00Z' }, { type: 'sent', at: '2026-12-15T13:01:00Z' }]
       };
       window.__detailCalls = 0;
+      window.__listError = null;
       window.__mvListeners = [];
       const settings = { globalTrackingEnabled: true, linkTrackingEnabled: true, reminder24Enabled: true, reminder48Enabled: true, reminder72Enabled: true, autoTrackEnabled: true, timezone: 'America/New_York', locale: 'en-US' };
       window.chrome = {
@@ -47,7 +48,10 @@ async function launch() {
           sendMessage: async (msg) => {
             const type = msg && msg.type;
             if (type === 'SERVICE_GET_CONFIG') return { ok: true, data: { serviceUrl: 'https://mail-tracker.example.com', hasApiToken: true, permissionGranted: true, connected: true, deliverySupported: true } };
-            if (type === 'SERVICE_LIST') return { ok: true, data: { rows: window.__rows } };
+            if (type === 'SERVICE_LIST') {
+              if (window.__listError) return window.__listError;
+              return { ok: true, data: { rows: window.__rows } };
+            }
             if (type === 'SERVICE_DETAIL') { window.__detailCalls += 1; return { ok: true, data: JSON.parse(JSON.stringify(window.__detail)) }; }
             if (type === 'SERVICE_GET_SETTINGS') return { ok: true, data: { ...settings } };
             if (type === 'SERVICE_UPDATE_SETTINGS') return { ok: true, data: { ...settings, ...(msg.settings || {}) } };
@@ -97,6 +101,23 @@ async function launch() {
       detailText.includes('1 opens') && detailText.includes('Opened'),
       'calls=' + calls + ' :: ' + detailText.slice(0, 200));
     check('detail was fetched again after refresh', calls >= 2, 'calls=' + calls);
+
+    // Transient refresh failure (network blip) keeps the last good list
+    // on screen instead of blanking it, and says the list is stale.
+    await page.evaluate(() => { window.__listError = { ok: false, error: 'Could not reach the configured tracking service.', status: 503 }; });
+    await page.click('#serviceRefreshButton');
+    await page.waitForFunction(() => document.querySelector('#serviceListDescription')?.textContent.includes('last loaded'), null, { timeout: 5000 });
+    const keptRows = await page.evaluate(() => !!document.querySelector('.service-detail-button'));
+    check('transient refresh failure keeps last loaded rows', keptRows);
+
+    // An auth failure still clears the list, since the saved credentials
+    // may be wrong and stale rows would be misleading.
+    await page.evaluate(() => { window.__listError = { ok: false, error: 'Unauthorized', status: 401 }; });
+    await page.click('#serviceRefreshButton');
+    await page.waitForFunction(() => document.querySelector('#serviceEmptyState')?.textContent.includes('Could not load service messages'), null, { timeout: 5000 });
+    const clearedRows = await page.evaluate(() => !document.querySelector('.service-detail-button'));
+    check('auth refresh failure clears rows', clearedRows);
+
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-sidepanel-detail-refresh.png', fullPage: true });
     await ctx.close();

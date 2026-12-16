@@ -749,7 +749,11 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   handleServiceMessage(message)
     .then(data => sendResponse({ ok: true, data }))
-    .catch(error => sendResponse({ ok: false, error: String(error?.message || "Service request failed.").slice(0, 240) }));
+    .catch(error => sendResponse({
+      ok: false,
+      error: String(error?.message || "Service request failed.").slice(0, 240),
+      status: Number.isFinite(error?.status) ? error.status : null
+    }));
   return true;
 });
 
