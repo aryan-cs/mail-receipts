@@ -362,7 +362,7 @@
 
   // Own tracking service: Sent badges and detail timeline.
   const OWN_CACHE_MS = 30000;
-  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
+  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;--mv-green-hover:#188038;--mv-on-mute-hover:#80868b;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-badge:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
 .mail-view-own-badge[data-state="opened"]{color:var(--mv-green)}
 .mail-view-own-badge[data-state="clicked"]{color:var(--mv-green)}
@@ -374,11 +374,11 @@
 .mail-view-own-cell .mail-view-own-badge .mail-view-own-check{width:18px!important;height:18px!important}
 .mail-view-own-cell .mail-view-own-badge[data-checks="single-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
-tr:hover .mail-view-own-badge[data-state="untracked"],tr:hover .mail-view-own-badge[data-state="tracked"],tr:hover .mail-view-own-badge[data-state="unopened"]{color:var(--mv-on)}
+tr:hover .mail-view-own-badge[data-state="opened"] .mv-check-green,tr:hover .mail-view-own-badge[data-state="clicked"] .mv-check-green{fill:var(--mv-green-hover)}
+tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .mail-view-own-badge[data-state="tracked"] .mv-check-muted{fill:var(--mv-on-mute-hover)}
 tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
-tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .mail-view-own-badge[data-state="tracked"] .mv-check-muted{fill:var(--mv-on)}
 .mail-view-own-badge{transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
-.mail-view-own-check .mv-check-muted,.mail-view-own-check .mv-check-current{transition:fill 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-own-check .mv-check-muted,.mail-view-own-check .mv-check-current,.mail-view-own-check .mv-check-green{transition:fill 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-check .mv-check-green{fill:var(--mv-green)}
 .mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
 .mail-view-own-visually-hidden{display:none}
@@ -386,10 +386,9 @@ tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .m
 .mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:6px}
 .mail-view-own-stats-badge .mail-view-own-check{width:20px;height:20px}
 .mail-view-own-cell{white-space:nowrap;padding:0 2px;vertical-align:middle;line-height:0}
-.mail-view-own-inline-cell{display:inline-flex;align-items:center;justify-content:center;margin-right:4px;vertical-align:middle;line-height:0;padding:0;transform:translateY(-7px)}
+.mail-view-own-inline-cell{display:inline-flex;align-items:center;justify-content:center;margin-right:4px;vertical-align:middle;line-height:0;padding:0}
 .mail-view-own-cell .mail-view-own-badge{width:24px;height:24px;min-width:24px}
 .mail-view-own-cell .mail-view-own-badge{margin-right:0}
-.mail-view-own-inline-cell:has([data-checks="question"]){transform:none;align-self:center;vertical-align:middle;width:20px;height:20px;flex:0 0 20px;margin-inline-end:10px}
 .mail-view-own-cell .mail-view-own-badge[data-checks="question"]{width:20px;height:20px;min-width:20px;color:var(--mv-row-icon-ink,var(--mv-on-mute))}
 .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{opacity:var(--mv-row-icon-opacity,1)}
 tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{opacity:1}
@@ -410,7 +409,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 .mail-view-own-time{margin-left:8px;color:var(--mv-on-mute)}
 .mail-view-own-eventurl{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail-view-own-empty{color:var(--mv-on-dim);margin:0}
-@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#81c995}}`;
+@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#81c995;--mv-green-hover:#a6d8b8;--mv-on-mute-hover:#c9cbc9}}`;
 
   let ownRows = [];
   let ownFetchedAt = 0;
@@ -506,13 +505,36 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   // of candidacy, so a pending duplicate can never shadow a sent one.
   // Closest date pairs are assigned first; a row whose best candidates
   // tie on score and distance stays untracked.
+  // Gmail replaces the date cell contents with hover actions (archive,
+  // delete, and so on) while a row is hovered. Reading the date then
+  // yields button text or nothing, which used to change matching on
+  // every hover and flip a settled badge to a question mark (or revive
+  // a stale record). Cache the last parseable date per row element,
+  // keyed also by subject and recipient so a recycled row node can
+  // never borrow the previous message's date.
+  const ownRowDateCache = new WeakMap();
+  function rowDateText(row, subject, recipient, nowMs) {
+    const current = getDateText(row);
+    const fingerprint = String(subject || "") + "\u0000" + String(recipient || "");
+    if (Number.isFinite(parseOwnRowDate(current, nowMs))) {
+      ownRowDateCache.set(row, {dateText: current, fingerprint});
+      return current;
+    }
+    const cached = ownRowDateCache.get(row);
+    return cached && cached.fingerprint === fingerprint ? cached.dateText : current;
+  }
+
   function assignOwnRecords(rowList, kind, nowMs) {
-    const descriptors = rowList.map(row => ({
-      key: row,
-      subject: visibleText(row, [".bog", "[data-subject]"]) || "",
-      recipient: rowRecipient(row) || "",
-      dateText: getDateText(row)
-    }));
+    const descriptors = rowList.map(row => {
+      const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
+      const recipient = rowRecipient(row) || "";
+      return {
+        key: row,
+        subject,
+        recipient,
+        dateText: rowDateText(row, subject, recipient, nowMs)
+      };
+    });
     return assignFromDescriptors(descriptors, kind, nowMs);
   }
 
@@ -836,30 +858,48 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     }
   }
 
-  function alignQuestionMark(cell, badge, recipientCell) {
-    const starCell = recipientCell.previousElementSibling;
-    const star = starCell?.querySelector('[role="button"], svg');
-    const checkboxCell = starCell?.previousElementSibling;
-    const checkbox = checkboxCell?.querySelector('[role="checkbox"], input[type="checkbox"], svg');
-    if (!star || !checkbox) return;
-    const sr = star.getBoundingClientRect();
-    const cr = checkbox.getBoundingClientRect();
-    const br = badge.getBoundingClientRect();
-    if (!sr.width || !cr.width || !br.width) return;
-    const starX = sr.left + sr.width / 2;
-    const pitch = starX - (cr.left + cr.width / 2);
-    const dx = starX + pitch - (br.left + br.width / 2);
-    const dy = sr.top + sr.height / 2 - (br.top + br.height / 2);
-    cell.style.transform = `translate(${dx}px, ${dy}px)`;
-
-    // The checkbox is neutral even when the adjacent star is selected.
-    const paint = getComputedStyle(checkbox);
-    const stroke = checkbox.querySelector("[stroke]");
-    let ink = stroke ? getComputedStyle(stroke).stroke : paint.color;
-    if (/_white_/i.test(paint.backgroundImage)) ink = "white";
-    else if (/_black_/i.test(paint.backgroundImage)) ink = "black";
-    badge.style.setProperty("--mv-row-icon-ink", ink);
-    badge.style.setProperty("--mv-row-icon-opacity", paint.opacity);
+  function alignBadgeCell(cell, badge, recipientCell, row) {
+    try {
+      // Reset our own geometry first so the measurement below is the
+      // natural layout every time. That keeps repeated calls idempotent
+      // and lets the badge move both up and down, unlike paddingTop
+      // which can only push it down.
+      cell.style.transform = "";
+      cell.style.left = "";
+      cell.style.paddingTop = "";
+      cell.style.position = "";
+      cell.style.verticalAlign = "";
+      if (!recipientCell || !badge || !badge.isConnected) return;
+      let recEl = null;
+      for (const child of recipientCell.children) {
+        if (child !== cell && child.getClientRects().length) { recEl = child; break; }
+      }
+      if (!recEl) recEl = recipientCell.querySelector(".yW, [email]");
+      if (!recEl) return;
+      const range = document.createRange();
+      range.selectNodeContents(recEl);
+      const rr = range.getBoundingClientRect();
+      const br = badge.getBoundingClientRect();
+      if (!rr.height || !br.height) return;
+      let starRect = null;
+      const considerSvg = (svgEl) => {
+        if (cell.contains(svgEl) || badge.contains(svgEl)) return;
+        const sr = svgEl.getBoundingClientRect();
+        if (sr.width > 0 && sr.height >= 12 && sr.height <= 28 && sr.right < rr.left - 8) {
+          if (!starRect || sr.right > starRect.right) starRect = sr;
+        }
+      };
+      const prevCell = recipientCell.previousElementSibling;
+      if (prevCell) for (const svgEl of prevCell.querySelectorAll("svg")) considerSvg(svgEl);
+      if (!starRect && row) for (const svgEl of row.querySelectorAll("svg")) considerSvg(svgEl);
+      const targetY = starRect ? starRect.top + starRect.height / 2 : rr.top + rr.height / 2;
+      const desiredLeft = starRect ? starRect.right + ((rr.left - starRect.right) - br.width) / 2 : br.left;
+      const dx = desiredLeft - br.left;
+      const dy = targetY - (br.top + br.height / 2);
+      if (Math.abs(dx) > 0.5 || Math.abs(dy) > 0.5) {
+        cell.style.transform = `translate(${dx}px, ${dy}px)`;
+      }
+    } catch (_) {}
   }
 
   function ownThreadContainers(main) {
@@ -1008,7 +1048,10 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       const placedInline = Boolean(existingCell && recipientCell && existingCell.parentNode === recipientCell);
       const placedByRecipient = !recipientCell || placedInline;
       const placedOk = placedByRecipient || Boolean(existingCell && existingCell.parentNode === row);
-      if (!force && placedOk && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
+      if (!force && placedOk && existingCell && existing && existing.dataset.mailViewSignature === signature) {
+        if (recipientCell && existingCell.parentElement === recipientCell) alignBadgeCell(existingCell, existing, recipientCell, row);
+        continue;
+      }
       let ownCell;
       let badgeEl;
       let needsInsert = true;
@@ -1060,59 +1103,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       else if (needsInsert && dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
       else if (needsInsert && dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
       else if (needsInsert) row.appendChild(ownCell);
-      if (badgeInfo.checks === "question" && recipientCell && ownCell.parentElement === recipientCell) {
-        alignQuestionMark(ownCell, badgeEl, recipientCell);
-        continue;
-      }
-      // Align the glyph center to the recipient line, not the full row height.
-      // Gmail rows with attachments are two lines tall, so middle alignment
-      // would drop the icon below the star and checkbox line.
-      try {
-        let recEl = null;
-        if (recipientCell) {
-          for (const child of recipientCell.children) {
-            if (child !== ownCell && child.getClientRects().length) { recEl = child; break; }
-          }
-          if (!recEl) recEl = recipientCell.querySelector(".yW, [email]");
-        }
-        if (recEl && badgeEl.isConnected) {
-          const range = document.createRange();
-          range.selectNodeContents(recEl);
-          const rr = range.getBoundingClientRect();
-          const br = badgeEl.getBoundingClientRect();
-          if (rr.height > 0 && br.height > 0) {
-            // Center the glyph on the star line, midway between the star and
-            // the "To:" text, so both side gaps match. The star is the
-            // rightmost native glyph in the cell before the recipient cell.
-            let starRect = null;
-            const considerSvg = (svgEl) => {
-              if (ownCell.contains(svgEl) || badgeEl.contains(svgEl)) return;
-              const sr = svgEl.getBoundingClientRect();
-              if (sr.width > 0 && sr.height >= 12 && sr.height <= 28 && sr.right < rr.left - 8) {
-                if (!starRect || sr.right > starRect.right) starRect = sr;
-              }
-            };
-            const prevCell = recipientCell ? recipientCell.previousElementSibling : null;
-            if (prevCell) for (const svgEl of prevCell.querySelectorAll("svg")) considerSvg(svgEl);
-            if (!starRect) for (const svgEl of row.querySelectorAll("svg")) considerSvg(svgEl);
-            const targetY = starRect ? starRect.top + starRect.height / 2 : rr.top + rr.height / 2 - 6;
-            const delta = targetY - (br.top + br.height / 2);
-            if (Math.abs(delta) > 0.5) {
-              const curPad = parseFloat(getComputedStyle(ownCell).paddingTop) || 0;
-              ownCell.style.verticalAlign = "top";
-              ownCell.style.paddingTop = Math.max(0, curPad + delta) + "px";
-            }
-            if (starRect) {
-              const desiredLeft = starRect.right + ((rr.left - starRect.right) - br.width) / 2;
-              const deltaX = desiredLeft - br.left;
-              if (Math.abs(deltaX) > 0.5) {
-                ownCell.style.position = "relative";
-                ownCell.style.left = deltaX + "px";
-              }
-            }
-          }
-        }
-      } catch (_) {}
+      alignBadgeCell(ownCell, badgeEl, recipientCell, row);
     }
     renderOwnThreadBadges(kind);
   }

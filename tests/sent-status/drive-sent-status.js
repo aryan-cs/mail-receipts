@@ -107,6 +107,54 @@ async function newPage(browser, scheme) {
       await ctx.close();
     }
     {
+      const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('hover: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-sent-status.html') + '#sent');
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
+      await page.waitForTimeout(500);
+      const align = await page.evaluate(() => Array.from(document.querySelectorAll('tr.zA')).map((row, i) => {
+        const star = row.querySelector('.st svg');
+        const glyph = row.querySelector('.mail-view-own-badge svg');
+        if (!star || !glyph) return {i, dy: null};
+        const sr = star.getBoundingClientRect();
+        const br = glyph.getBoundingClientRect();
+        return {i, dy: Math.abs((sr.top + sr.height / 2) - (br.top + br.height / 2))};
+      }));
+      check('badge glyphs align to star line in every state', align.every(a => a.dy !== null && a.dy <= 1), JSON.stringify(align));
+      const fillAt = async (idx) => page.evaluate((i) => {
+        const b = document.querySelectorAll('.mail-view-own-badge')[i];
+        const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
+        return pth ? getComputedStyle(pth).fill : '';
+      }, idx);
+      try { await page.locator('tr.zA').first().locator('.yW').hover({timeout: 5000}); } catch (_) {}
+      await page.waitForTimeout(350);
+      const hoverGreenFill = await fillAt(0);
+      const hoverGreenChecks = (await badges(page))[0].checks;
+      check('hover lightens double green instead of swapping glyph', hoverGreenChecks === 'double-green' && hoverGreenFill === 'rgb(24, 128, 56)', hoverGreenChecks + ' fill=' + hoverGreenFill);
+      try { await page.locator('tr.zA').nth(4).locator('.yW').hover({timeout: 5000}); } catch (_) {}
+      await page.waitForTimeout(350);
+      const hoverMutedFill = await fillAt(4);
+      const hoverMutedChecks = (await badges(page))[4].checks;
+      check('hover lightens double gray instead of swapping glyph', hoverMutedChecks === 'double-gray' && hoverMutedFill === 'rgb(128, 134, 139)', hoverMutedChecks + ' fill=' + hoverMutedFill);
+      await page.evaluate(() => {
+        for (const idx of [12, 8, 2]) {
+          const row = document.querySelectorAll('tr.zA')[idx];
+          const xw = row.querySelector('.xW');
+          const date = xw.querySelector('span');
+          if (date) date.style.display = 'none';
+          const acts = document.createElement('span');
+          acts.innerHTML = '<button title="Archive">A</button>';
+          xw.appendChild(acts);
+        }
+      });
+      await page.waitForTimeout(1200);
+      const afterHover = await badges(page);
+      check('Gmail hover date hiding keeps settled badges', afterHover[12].checks === 'single-gray' && afterHover[8].checks === 'question' && afterHover[2].checks === 'question' && afterHover[0].checks === 'double-green', 'row12=' + afterHover[12].checks + ' row8=' + afterHover[8].checks + ' row2=' + afterHover[2].checks + ' row0=' + afterHover[0].checks);
+      await page.screenshot({path: path.join(OUT, 'sent-hover-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
       const {ctx, page} = await newPage(browser, 'dark');
       page.on('pageerror', e => errors.push('sent-dark: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-sent-status.html') + '#sent');
