@@ -136,7 +136,7 @@ async function newPage(browser, scheme) {
       await page.waitForTimeout(350);
       const hoverMutedFill = await fillAt(4);
       const hoverMutedChecks = (await badges(page))[4].checks;
-      check('hover deepens double gray instead of swapping glyph', hoverMutedChecks === 'double-gray' && hoverMutedFill === 'rgb(60, 64, 67)', hoverMutedChecks + ' fill=' + hoverMutedFill);
+      check('hover deepens double gray instead of swapping glyph', hoverMutedChecks === 'double-gray' && hoverMutedFill === 'rgb(32, 33, 36)', hoverMutedChecks + ' fill=' + hoverMutedFill);
       await page.evaluate(() => {
         const row = document.querySelectorAll('tr.zA')[3];
         const subject = row.querySelector('.bog');
@@ -146,7 +146,9 @@ async function newPage(browser, scheme) {
       await page.waitForTimeout(900);
       const readMutedFill = await fillAt(3);
       const unreadMutedFill = await fillAt(10);
-      check('read row rests dimmed, unread row rests vivid', readMutedFill === 'rgb(154, 160, 166)' && unreadMutedFill === 'rgb(95, 99, 104)', 'row3=' + readMutedFill + ' row10=' + unreadMutedFill);
+      check('read and unread rows rest at native gray #5D5D5D', readMutedFill === 'rgb(93, 93, 93)' && unreadMutedFill === 'rgb(93, 93, 93)', 'row3=' + readMutedFill + ' row10=' + unreadMutedFill);
+      const questionColor = await page.evaluate(() => { const b = document.querySelectorAll('.mail-view-own-badge')[8]; return b ? getComputedStyle(b).color + ' / ' + b.dataset.checks : 'missing'; });
+      check('question mark rests at native gray #5D5D5D', questionColor === 'rgb(93, 93, 93) / question', questionColor);
       await page.evaluate(() => {
         for (const idx of [12, 8, 2]) {
           const row = document.querySelectorAll('tr.zA')[idx];
@@ -168,6 +170,7 @@ async function newPage(browser, scheme) {
       const {ctx, page} = await newPage(browser, 'dark');
       page.on('pageerror', e => errors.push('sent-dark: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-sent-status.html') + '#sent');
+      await page.evaluate(() => { document.body.style.backgroundColor = '#202124'; });
       await page.addScriptTag({path: CONTENT});
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
       await page.waitForTimeout(500);
@@ -235,6 +238,7 @@ async function newPage(browser, scheme) {
       const {ctx, page} = await newPage(browser, 'dark');
       page.on('pageerror', e => errors.push('thread-dark: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => { document.body.style.background = '#161616'; });
       await page.addScriptTag({path: CONTENT});
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
       await page.waitForTimeout(400);
@@ -420,6 +424,22 @@ async function newPage(browser, scheme) {
       await page.waitForTimeout(400);
       const got = await badges(page);
       check('scoped in:scheduled search shows tracked double gray', got.map(b => b.checks).join(',') === 'double-gray,double-gray,question', got.map(b => b.checks).join(','));
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'dark');
+      page.on('pageerror', e => errors.push('surface-mismatch: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-sent-status.html') + '#sent');
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
+      await page.waitForTimeout(500);
+      const surfaceInfo = await page.evaluate(() => {
+        const b = document.querySelectorAll('.mail-view-own-badge')[3];
+        const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
+        return b ? (b.classList.contains('mv-force-light') ? 'light ' : 'unforced ') + (pth ? getComputedStyle(pth).fill : 'nofill') + ' / ' + b.dataset.checks : 'missing';
+      });
+      check('badges follow light Gmail surface under dark OS scheme', surfaceInfo === 'light rgb(93, 93, 93) / single-gray', surfaceInfo);
+      await page.screenshot({path: path.join(OUT, 'sent-surface-light-under-dark-os.png'), fullPage: true});
       await ctx.close();
     }
   } finally {
