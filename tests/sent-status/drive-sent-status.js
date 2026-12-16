@@ -430,12 +430,15 @@ async function newPage(browser, scheme) {
       await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
       await page.evaluate(() => {
         const first = document.querySelectorAll('.adn tr')[0];
-        if (first) first.setAttribute('data-legacy-message-id', 'msg-f:12345');
+        const recipient = first.querySelector('.g2');
+        const recipientRow = first.parentElement.insertRow();
+        recipientRow.insertCell().append(recipient);
+        first.closest('.adn').setAttribute('data-message-id', '#msg-a:r-12345');
         const realFetch = window.fetch.bind(window);
         window.fetch = async (input, init) => {
           const url = String(input && input.url ? input.url : input);
-          if (/view=om/.test(url) && /permmsgid=msg-f%3A12345|permmsgid=msg-f:12345/.test(url)) {
-            return new Response('Message-ID: <threaded-self-send@example.com>\nSubject: (no subject)\n', { status: 200, headers: { 'content-type': 'text/plain' } });
+          if (/view=om/.test(url) && /permmsgid=msg-a(?:%3A|:)r-12345/.test(url)) {
+            return new Response('<html><pre>Message-ID: &lt;threaded-self-send@example.com&gt;\nSubject: (no subject)\n\nMessage-ID: &lt;quoted@example.com&gt;</pre></html>', { status: 200, headers: { 'content-type': 'text/html' } });
           }
           return realFetch(input, init);
         };

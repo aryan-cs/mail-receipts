@@ -1,6 +1,9 @@
 (() => {
   "use strict";
 
+  // Identifies this executing content script even when Chrome has a cached copy.
+  document.documentElement.dataset.mailViewContentBuild = "rfc-message-scope-v1";
+
   const MESSAGE_GET_SNAPSHOT = "GET_SNAPSHOT";
   const MESSAGE_SNAPSHOT_UPDATED = "SNAPSHOT_UPDATED";
   const SENT_ROUTE = /^#sent(?:[/?]|$)/i;
@@ -85,7 +88,7 @@
 
   function stripOwnBadges() {
     document.querySelectorAll(".mail-view-own-cell").forEach(cell => cell.remove());
-    document.querySelectorAll(".mail-view-own-badge").forEach(badge => badge.remove());
+    document.querySelectorAll(".mail-view-own-badge:not(.mail-view-own-thread-badge)").forEach(badge => badge.remove());
   }
 
   function getMailsuiteStatus(row) {
@@ -1084,6 +1087,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         if (times.length === 1 && container.querySelector(".gD, [email], .g2")) { found = container; break; }
         container = container.parentElement;
       }
+      // In Gmail's expanded header the sender and time share one row.
+      // The recipient lives in the next row of the same message table.
+      const table = timeEl.closest("table");
+      if (table && table.querySelectorAll(".g3").length === 1 && table.querySelector(".g2")) {
+        found = table;
+      }
       if (!found || out.includes(found)) continue;
       const recipText = Array.from(found.querySelectorAll(".g2, .yW")).map(el => el.textContent || "").join(" ");
       if (/^\s*to me\b/i.test(recipText)) continue;
@@ -1096,22 +1105,6 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   // nothing (for example a header date format Gmail changed), a record
   // may still claim the message if it is the ONLY record passing subject
   // plus recipient evidence. Several candidates stay untracked.
-
-  function uniqueSubjectRecord(descriptor, kind, nowMs) {
-    try {
-      const needle = rowSubjectNeedle(descriptor.subject);
-      const matches = ownRows.filter(record => {
-        if (!record || typeof record !== 'object') return false;
-        const meta = ownRecordMeta(record);
-        if (meta.subject !== needle) return false;
-        const sentMs = meta.sentMs;
-        if (kind === 'scheduled') return !(Number.isFinite(sentMs) && sentMs <= nowMs);
-        if (Number.isFinite(sentMs)) return sentMs <= nowMs;
-        return Number.isFinite(meta.createdMs) && meta.createdMs <= nowMs + 5 * 60 * 1000;
-      });
-      return matches.length === 1 ? matches[0] : null;
-    } catch (_) { return null; }
-  }
 
   function uniqueThreadRecord(descriptor, kind, nowMs) {
     try {
@@ -1373,66 +1366,36 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 
   const ownRfcBackfillAttempts = new Set();
   function gmailPermMsgIdFor(container) {
-    if (!container || !container.querySelectorAll) return null;
-    const attrs = ['data-legacy-message-id', 'data-message-id', 'data-legacy-last-message-id'];
-    const seen = new Set();
-    const tryElement = (element) => {
-      if (!element || seen.has(element)) return null;
-      seen.add(element);
-      for (const attr of attrs) {
-        const value = element.getAttribute && element.getAttribute(attr);
-        if (!value) continue;
-        const clean = String(value).trim().replace(/^#/, '');
-        if (/^msg-[af]:/i.test(clean)) return clean;
-      }
-      return null;
-    };
-    let node = container;
-    for (let depth = 0; node && depth < 10; depth += 1, node = node.parentElement) {
-      const found = tryElement(node);
-      if (found) return found;
+    // A Gmail conversation has several messages. Only use the ID on this
+    // message's header or a containing message element.
+    const owner = container?.closest("[data-message-id], [data-legacy-message-id]");
+    if (!owner || owner.querySelectorAll(".g3").length !== 1) return null;
+    for (const attr of ["data-message-id", "data-legacy-message-id"]) {
+      const value = (owner.getAttribute(attr) || "").replace(/^#/, "");
+      if (/^msg-[af]:[\w.-]+$/i.test(value)) return value;
     }
-    for (const element of container.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')) {
-      const found = tryElement(element);
-      if (found) return found;
-    }
-    const scoped = container.closest && container.closest('[role="main"]');
-    if (scoped && scoped.querySelectorAll) {
-      for (const element of scoped.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')) {
-        const found = tryElement(element);
-        if (found) return found;
-      }
-    }
-    if (document && document.querySelectorAll) {
-      for (const element of document.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')) {
-        const found = tryElement(element);
-        if (found) return found;
-      }
-    }
-    const html = (container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
-    const token = html.match(/\b(msg-[af]:[A-Za-z0-9._:-]+)\b/i);
-    return token ? token[1] : null;
+    return null;
   }
 
-
-
-  function extractPermMsgId(text) {
-    const match = String(text || '').match(/\b(msg-[af]:[A-Za-z0-9._:-]+)\b/i);
-    return match ? match[1] : null;
+  function originalHeaderId(text) {
+    const header = String(text).trimStart().split(/\r?\n\r?\n/, 1)[0];
+    return header.match(/^Message-ID:[ \t]*(?:\r?\n[ \t]+)?(<[^<>\s@]+@[^<>\s@]+>)[ \t]*\r?$/im)?.[1] || null;
   }
 
   function extractRfcMessageId(text) {
-    const value = String(text || '')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'")
-      .replace(/&amp;/gi, '&');
-    const direct = value.match(/message-id[^A-Za-z0-9@<]*<?([^<>\s"']+@[^<>\s"']+)>?/i);
-    const jsonish = value.match(/rfc822msgid["']?\s*[:=]\s*["'](<[^>\r\n]+>)["']/i);
-    const picked = (direct && direct[1]) || (jsonish && jsonish[1]) || '';
-    if (!picked) return null;
-    return /^<[^>\r\n]+>$/.test(picked) ? picked : `<${picked}>`;
+    if (!/^\s*</.test(text)) return originalHeaderId(text);
+    const doc = new DOMParser().parseFromString(text, "text/html");
+    for (const pre of doc.querySelectorAll("pre")) {
+      const id = originalHeaderId(pre.textContent);
+      if (id) return id;
+    }
+    for (const row of doc.querySelectorAll("tr")) {
+      if (/^message[ -]id:?$/i.test(row.cells[0]?.textContent.trim() || "")) {
+        const id = row.cells[1]?.textContent.trim();
+        if (/^<[^<>\s@]+@[^<>\s@]+>$/.test(id)) return id;
+      }
+    }
+    return null;
   }
 
   function extractGmailIkFromUrl(raw) {
@@ -1484,162 +1447,41 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 
 
   function setRfcDebugStatus(step) {
+    if (step) document.documentElement.dataset.mailViewLastRfcStep = step;
+    else delete document.documentElement.dataset.mailViewLastRfcStep;
+  }
+
+  async function maybeBackfillThreadRfc(record, container) {
+    if (!record?.sentAt || record.rfcMessageId) return;
+    const permId = gmailPermMsgIdFor(container);
+    if (!permId) { setRfcDebugStatus("no-message-id"); return; }
+    const key = record.id + "|" + permId;
+    if (ownRfcBackfillAttempts.has(key)) return;
+    ownRfcBackfillAttempts.add(key);
+    let confirmed = false;
     try {
-      const base = String(document.title || '').replace(/^\[mvdbg:[^\]]+\]\s*/, '');
-      let debugEl = document.getElementById('mail-view-rfc-debug');
-      if (step) {
-        document.title = `[mvdbg:${step}] ${base}`;
-        if (document.documentElement) document.documentElement.setAttribute('data-mail-view-last-rfc-step', step);
-        if (!debugEl) {
-          debugEl = document.createElement('div');
-          debugEl.id = 'mail-view-rfc-debug';
-          debugEl.setAttribute('aria-live', 'polite');
-          debugEl.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;border-radius:999px;background:#fff3cd;color:#5f370e;border:1px solid #f0c36d;font:12px/1.4 Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.18);';
-          (document.body || document.documentElement).appendChild(debugEl);
-        }
-        debugEl.textContent = `RFC debug: ${step}`;
-      } else {
-        document.title = base;
-        if (document.documentElement) document.documentElement.removeAttribute('data-mail-view-last-rfc-step');
-        if (debugEl) debugEl.remove();
-      }
-    } catch (_) {}
-  }
-
-  function gmailPathPrefix() {
-    const match = String(window.location.pathname || '').match(/^\/mail\/u\/[^\/]+\//i);
-    return match ? match[0] : '/mail/u/0/';
-  }
-
-  function extractGmailOriginalUrl(text) {
-    const value = String(text || '')
-      .replace(/&amp;/gi, '&')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;/gi, "'")
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>');
-    const full = value.match(/https?:\/\/mail\.google\.com\/mail\/u\/[^\/]+\/\?[^"'\s>]*view=om[^"'\s>]*/i);
-    if (full) return full[0];
-    const relative = value.match(/\/mail\/u\/[^\/]+\/\?[^"'\s>]*view=om[^"'\s>]*/i);
-    if (relative) {
-      try { return new URL(relative[0], window.location.origin).toString(); } catch (_) { return relative[0]; }
-    }
-    return null;
-  }
-
-  async function showOriginalUrlFromUi(container, record, subject) {
-    try {
-      const roots = [];
-      let node = container;
-      for (let depth = 0; node && depth < 10; depth += 1, node = node.parentElement) roots.push(node);
-      let moreButton = null;
-      for (const root of roots) {
-        if (!root || !root.querySelector) continue;
-        moreButton = root.querySelector('[aria-label="More message options"], [data-tooltip*="More message options"]');
-        if (moreButton) break;
-      }
-      if (!moreButton) moreButton = document.querySelector('[aria-label="More message options"], [data-tooltip*="More message options"]');
-      if (!moreButton) { setRfcDebugStatus('no-more-button'); return null; }
-      if (typeof moreButton.click === 'function') moreButton.click();
-      else moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
-      for (let attempt = 0; attempt < 15; attempt += 1) {
-        if (attempt) await new Promise(resolve => setTimeout(resolve, 100));
-        const htmlAfterMenu = document.documentElement && document.documentElement.innerHTML || '';
-        const directUrl = extractGmailOriginalUrl(htmlAfterMenu);
-        if (directUrl) { setRfcDebugStatus('menu-direct-url');
-          try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-          return directUrl;
-        }
-        const menuPermMsgId = extractPermMsgId(htmlAfterMenu);
-        const menuIk = extractGmailIkFromUrl(htmlAfterMenu) || gmailIkValue();
-        if (menuPermMsgId && menuIk) { setRfcDebugStatus('menu-token-url');
-          try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-          return `${window.location.origin}${gmailPathPrefix()}?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
-        }
-        const menuItems = Array.from(document.querySelectorAll('a, button, div, span, [role="menuitem"], [aria-label], [data-tooltip]'));
-        const showOriginal = menuItems.find(el => {
-          if (!el || !el.getClientRects || !el.getClientRects().length) return false;
-          const label = ((el.getAttribute && el.getAttribute('aria-label')) || '') + ' ' + ((el.getAttribute && el.getAttribute('data-tooltip')) || '') + ' ' + (el.textContent || '');
-          return /show original/i.test(label);
-        });
-        if (!showOriginal) { if (attempt === 14) setRfcDebugStatus('no-show-original'); continue; }
-        const clickTarget = showOriginal.closest && (showOriginal.closest('button,[role="menuitem"],[jsaction]') || showOriginal) || showOriginal;
-        const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
-        if (inlineUrl) { setRfcDebugStatus('menu-inline-url'); return inlineUrl; }
-        const recipients = record && Array.isArray(record.recipients) ? record.recipients : [];
-        void chrome.runtime.sendMessage({
-          type: 'SERVICE_BACKFILL_FROM_SHOW_ORIGINAL',
-          id: record && record.id,
-          subject: typeof subject === 'string' ? subject : '',
-          recipients
-        }).catch(() => null);
-        if (typeof clickTarget.click === 'function') clickTarget.click();
-        else clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
-        setRfcDebugStatus('bg-show-original-clicked');
-        return null;
-      }
-      try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-      setRfcDebugStatus('menu-timeout');
-      return null;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  async function fetchRfcMessageIdFromGmail(container, record, subject) {
-    try {
-      const localHtml = (container && container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
-      const localRfc = extractRfcMessageId(localHtml);
-      if (localRfc) { setRfcDebugStatus('local-rfc'); return localRfc; }
-      const originalUrl = await showOriginalUrlFromUi(container, record, subject);
-      if (originalUrl) {
-        const response = await fetch(originalUrl, { credentials: 'include' });
-        if (response && response.ok) {
-          const fetched = extractRfcMessageId(await response.text());
-          if (fetched) { setRfcDebugStatus('fetched-rfc'); return fetched; }
-          setRfcDebugStatus('original-no-rfc');
-        }
-      }
-      const permMsgId = gmailPermMsgIdFor(container);
-      if (!permMsgId) { setRfcDebugStatus('no-permmsgid'); return null; }
-      const current = new URL(window.location.href);
+      const url = new URL(window.location.href);
+      url.hash = "";
+      url.search = "";
       const ik = gmailIkValue();
-      if (ik) current.searchParams.set('ik', ik);
-      current.searchParams.set('view', 'om');
-      current.searchParams.set('permmsgid', permMsgId);
-      const response = await fetch(current.toString(), { credentials: 'include' });
-      if (!response || !response.ok) { setRfcDebugStatus(`fetch-${response && response.status ? response.status : 'no-response'}`); return null; }
-      const finalRfc = extractRfcMessageId(await response.text());
-      setRfcDebugStatus(finalRfc ? 'fetch-rfc' : 'fetch-no-rfc');
-      return finalRfc;
-    } catch (_) {
-      return null;
-    }
-  }
-
-  async function maybeBackfillThreadRfc(record, container, subject) {
-    let key = null;
-    let succeeded = false;
-    try {
-      if (!record || !record.id || record.rfcMessageId) return;
-      key = record.id + '|' + (gmailPermMsgIdFor(container) || 'none');
-      if (ownRfcBackfillAttempts.has(key)) return;
-      ownRfcBackfillAttempts.add(key);
-      const rfcMessageId = await fetchRfcMessageIdFromGmail(container, record, subject);
-      if (!rfcMessageId) return;
-      succeeded = true;
-      record.rfcMessageId = rfcMessageId;
-      await chrome.runtime.sendMessage({
-        type: 'SERVICE_SENT',
-        id: record.id,
-        subject: typeof record.subject === 'string' ? record.subject : (subject || ''),
-        recipients: Array.isArray(record.recipients) ? record.recipients : [],
-        rfcMessageId
+      if (ik) url.searchParams.set("ik", ik);
+      url.searchParams.set("view", "om");
+      url.searchParams.set("permmsgid", permId);
+      const response = await fetch(url.toString(), { credentials: "include" });
+      if (!response.ok) { setRfcDebugStatus("original-unavailable"); return; }
+      const id = extractRfcMessageId(await response.text());
+      if (!id) { setRfcDebugStatus("original-no-header"); return; }
+      const ack = await chrome.runtime.sendMessage({
+        type: "SERVICE_SENT", id: record.id, subject: record.subject || "",
+        recipients: record.recipients || [], rfcMessageId: id
       });
+      confirmed = ack?.ok && ack.data?.id === record.id && ack.data?.rfcMessageId === id;
+      if (confirmed) record.rfcMessageId = id;
+      setRfcDebugStatus(confirmed ? "confirmed" : "pending-confirmation");
     } catch (_) {
-      succeeded = false;
+      setRfcDebugStatus("request-failed");
     } finally {
-      if (!succeeded && key) ownRfcBackfillAttempts.delete(key);
+      if (!confirmed) setTimeout(() => ownRfcBackfillAttempts.delete(key), 30000);
     }
   }
 
@@ -1673,7 +1515,6 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
             }
             if (!found) found = uniqueThreadRecord(attempt, kind, nowMs);
             if (!found) found = lookupListMatch(attempt, kind, nowMs);
-            if (!found) found = uniqueSubjectRecord(attempt, kind, nowMs);
             if (found && !usedThreadRecords.has(found)) {
               record = found;
               resolvedSubject = attempt.subject;
@@ -1685,7 +1526,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         // A tracked message can later be opened from Inbox or a search result,
         // especially for self-sends. Backfill the RFC Message-ID anywhere we
         // positively matched the tracked record, not only in Sent.
-        if (record) void maybeBackfillThreadRfc(record, descriptor.key, resolvedSubject);
+        if (record) void maybeBackfillThreadRfc(record, descriptor.key);
         let badgeInfo;
         if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
         else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
