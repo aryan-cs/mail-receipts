@@ -379,6 +379,17 @@ async function main() {
   const od = await detail(orderMsg.id);
   check('detail links insertion order', !!od && Array.isArray(od.links) && od.links.length === 3 &&
     od.links[0].url === ORIG1 && od.links[1].url === ORIG2 && od.links[2].url === 'https://example.com/third', JSON.stringify(od && od.links));
+  // Standalone links endpoint mirrors the detail link list, and bad
+  // lookups fail closed with 404 instead of a platform error.
+  r = await api('/api/messages/' + orderMsg.id + '/links');
+  check('links endpoint lists stored links with counts', r.status === 200 && Array.isArray(r.json.links) && r.json.links.length === 3 &&
+    r.json.links[0].url === ORIG1 && r.json.links.every(l => l.clickCount === 0 && l.lastClickedAt === null), JSON.stringify(r.json));
+  r = await api('/api/messages/abc');
+  check('malformed detail id 404', r.status === 404, r.status);
+  r = await api('/api/nope');
+  check('unknown api route 404', r.status === 404, r.status);
+  r = await api('/nope');
+  check('non-api path 404', r.status === 404, r.status);
 
   // Templates removed
   r = await api('/api/templates');
