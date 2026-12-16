@@ -48,6 +48,7 @@
   const liveByDraftKey = new Map();
   let draftCounter = 0;
   const pendingSends = [];
+  const pendingRfcCaptures = [];
   let observer;
   let scanTimer;
   let sendMonitorTimer;
@@ -65,6 +66,141 @@
 
   function cleanText(value, limit) {
     return String(value || "").replace(/\s+/g, " ").trim().slice(0, limit || 500);
+  }
+
+
+  function extractRfcMessageId(text) {
+    const value = String(text || "");
+    const direct = value.match(/message-id[^A-Za-z0-9@<]*<?([^<>\s"']+@[^<>\s"']+)>?/i);
+    const jsonish = value.match(/rfc822msgid["']?\s*[:=]\s*["'](<[^>\r\n]+>)["']/i);
+    const picked = (direct && direct[1]) || (jsonish && jsonish[1]) || "";
+    if (!picked) return null;
+    return /^<[^>\r\n]+>$/.test(picked) ? picked : `<${picked}>`;
+  }
+
+  function extractPermMsgId(text) {
+    const match = String(text || "").match(/\b(msg-[af]:[A-Za-z0-9._:-]+)\b/i);
+    return match ? match[1] : null;
+  }
+
+  function prunePendingRfcCaptures() {
+    const now = Date.now();
+    for (let i = pendingRfcCaptures.length - 1; i >= 0; i -= 1) {
+      const item = pendingRfcCaptures[i];
+      if (!item || item.resolved || item.cancelled || now - item.startedAt > 2 * 60 * 1000) pendingRfcCaptures.splice(i, 1);
+    }
+    if (document.documentElement) {
+      if (pendingRfcCaptures.length) document.documentElement.setAttribute('data-mail-view-expect-send-meta-until', String(now + 2 * 60 * 1000));
+      else document.documentElement.removeAttribute('data-mail-view-expect-send-meta-until');
+    }
+  }
+
+  function queuePendingRfcCapture(payload) {
+    pendingRfcCaptures.push({ ...payload, startedAt: Date.now(), resolved: false, cancelled: false });
+    prunePendingRfcCaptures();
+  }
+
+  function cancelPendingRfcCapture(id) {
+    for (const item of pendingRfcCaptures) {
+      if (item && item.id === id && !item.resolved) item.cancelled = true;
+    }
+    prunePendingRfcCaptures();
+  }
+
+  function nextPendingRfcCapture() {
+    prunePendingRfcCaptures();
+    return pendingRfcCaptures.find(item => item && !item.resolved && !item.cancelled) || null;
+  }
+
+  async function fetchRfcMessageIdFromPermMsgId(permMsgId) {
+    try {
+      if (!permMsgId) return null;
+      const current = new URL(window.location.href);
+      current.searchParams.set('view', 'om');
+      current.searchParams.set('permmsgid', permMsgId);
+      const response = await fetch(current.toString(), { credentials: 'include' });
+      if (!response || !response.ok) return null;
+      return extractRfcMessageId(await response.text());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function applyGmailSendMetadata(payload) {
+    try {
+      const pending = nextPendingRfcCapture();
+      if (!pending) return;
+      let rfcMessageId = extractRfcMessageId(payload && payload.text) || (payload && payload.rfcMessageId) || null;
+      if (!rfcMessageId) {
+        const permMsgId = extractPermMsgId(payload && payload.text) || (payload && payload.permMsgId) || null;
+        if (permMsgId) rfcMessageId = await fetchRfcMessageIdFromPermMsgId(permMsgId);
+      }
+      if (!rfcMessageId) return;
+      pending.resolved = true;
+      await messageRuntime(SENT_MESSAGE, {
+        id: pending.id,
+        subject: pending.subject,
+        recipients: pending.recipients,
+        rfcMessageId
+      });
+    } catch (_) {
+      // Best-effort enrichment only.
+    } finally {
+      prunePendingRfcCaptures();
+    }
+  }
+
+  function ensureGmailSendObserver() {
+    if (document.getElementById('mail-view-send-observer')) return;
+    const script = document.createElement('script');
+    script.id = 'mail-view-send-observer';
+    script.textContent = `(function(){
+      if (window.__mailViewSendObserverInstalled) return;
+      window.__mailViewSendObserverInstalled = true;
+      const POST_TYPE = '__MAIL_VIEW_GMAIL_SEND_META';
+      const shouldWatch = () => {
+        const el = document.documentElement;
+        const until = el ? Number(el.getAttribute('data-mail-view-expect-send-meta-until') || 0) : 0;
+        return Number.isFinite(until) && until > Date.now();
+      };
+      const emit = (text, extra) => {
+        if (!shouldWatch()) return;
+        const body = String(text || '');
+        if (!/msg-[af]:|message-id|rfc822msgid/i.test(body)) return;
+        window.postMessage({ type: POST_TYPE, text: body.slice(0, 200000), ...(extra || {}) }, '*');
+      };
+      const wrapFetch = async (orig, input, init) => {
+        const response = await orig(input, init);
+        try {
+          if (shouldWatch() && response && response.ok) {
+            const clone = response.clone();
+            const text = await clone.text();
+            emit(text, { url: String(input && input.url ? input.url : input || '') });
+          }
+        } catch (_) {}
+        return response;
+      };
+      const origFetch = window.fetch && window.fetch.bind(window);
+      if (origFetch) window.fetch = (input, init) => wrapFetch(origFetch, input, init);
+      const origOpen = XMLHttpRequest.prototype.open;
+      const origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__mailViewUrl = url;
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function(body) {
+        this.addEventListener('load', function() {
+          try {
+            if (!shouldWatch()) return;
+            if (typeof this.responseText !== 'string' || !this.responseText) return;
+            emit(this.responseText, { url: String(this.__mailViewUrl || '') });
+          } catch (_) {}
+        });
+        return origSend.apply(this, arguments);
+      };
+    })();`;
+    (document.documentElement || document.head || document.body).appendChild(script);
+    script.remove();
   }
 
   function visible(element) {
@@ -2310,6 +2446,7 @@
     };
     pendingSends.push(pending);
     state.lastSend = pending;
+    queuePendingRfcCapture({ id: pending.id, subject: pending.subject, recipients: pending.recipients });
     scheduleSendMonitor();
   }
 
@@ -2552,6 +2689,7 @@
         recipients: details.recipients,
         scheduledAt
       });
+      queuePendingRfcCapture({ id: state.record.id, subject: details.subject, recipients: details.recipients });
     } catch (_) {
       // The background queue retries the sent marker with the same scheduledAt.
     }
@@ -2733,10 +2871,19 @@
     if (!pending) return;
     if (!pending.toast) pending.toast = currentToast;
     pending.undone = true;
+    cancelPendingRfcCapture(pending.id);
     setStatus(pending.state, "Undo selected; tracking was not marked sent.");
     if (!pending.state.checkbox.checked) clearOwnPixel(pending.state);
     prunePendingSends();
   }, true);
+
+
+  window.addEventListener('message', event => {
+    if (event.source !== window) return;
+    const data = event.data;
+    if (!data || data.type !== '__MAIL_VIEW_GMAIL_SEND_META') return;
+    void applyGmailSendMetadata(data);
+  });
 
   function onComposeInput(rootOrState) {
     const state = rootOrState && rootOrState.editor && rootOrState.root
@@ -2908,6 +3055,7 @@
     if (!document.hidden) void loadSharedSettings();
   }, 30_000);
 
+  ensureGmailSendObserver();
   void loadSharedSettings();
   scanComposers();
 })();
