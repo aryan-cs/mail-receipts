@@ -1,0 +1,195 @@
+// Local Worker integration checks (not a unit test, needs a local server).
+// Run from worker/ after applying local migrations:
+//   npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --command "DELETE FROM settings;"
+//   npx wrangler dev --local --port 8799 --var API_TOKEN:test-token-local --var ALERT_TO:owner@example.com
+// Then, in another shell: node tests/worker-integration.mjs
+// Uses only the fake local token above. Reminder DST, late-open cancellation,
+// and concurrency readbacks additionally need local D1 queries; see
+// docs/active-fixes-checklist.md status log for the recorded run.
+
+const BASE = 'http://127.0.0.1:8799';
+const TOKEN = 'test-token-local';
+let pass = 0, fail = 0;
+function check(name, cond, extra = '') {
+  if (cond) { pass++; console.log('PASS ' + name); }
+  else { fail++; console.log('FAIL ' + name + (extra ? ' :: ' + String(extra).slice(0, 400) : '')); }
+}
+async function api(path, opts = {}) {
+  const headers = { 'content-type': 'application/json', ...(opts.headers || {}) };
+  if (opts.auth !== false) headers.authorization = 'Bearer ' + (opts.token || TOKEN);
+  const res = await fetch(BASE + path, { method: opts.method || 'GET', headers, body: opts.body ? JSON.stringify(opts.body) : undefined, redirect: 'manual' });
+  const text = await res.text();
+  let json = null; try { json = JSON.parse(text); } catch {}
+  return { status: res.status, headers: res.headers, json, text };
+}
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+async function detail(id) { const r = await api('/api/messages/' + id); return r.json; }
+async function waitFor(name, fn, tries = 20) {
+  for (let i = 0; i < tries; i++) { const v = await fn(); if (v) return v; await sleep(250); }
+  console.log('TIMEOUT waiting: ' + name); return null;
+}
+const ORIG1 = 'https://example.com/path/page?x=1&y=two%20words#frag-ment';
+const ORIG2 = 'http://sub.example.org/other?q=3';
+
+async function main() {
+  // Auth
+  let r = await api('/api/settings', { auth: false });
+  check('no token 401', r.status === 401, r.status);
+  r = await api('/api/settings', { token: 'wrong-token' });
+  check('bad token 401', r.status === 401, r.status);
+  r = await api('/api/settings');
+  check('good token 200', r.status === 200, r.status);
+  check('defaults autoTrack true', r.json && r.json.settings && r.json.settings.autoTrackEnabled === true, JSON.stringify(r.json && r.json.settings));
+  check('defaults timezone empty', r.json.settings.timezone === '', JSON.stringify(r.json.settings.timezone));
+  // Settings timezone/locale
+  r = await api('/api/settings', { method: 'PUT', body: { timezone: 'America/New_York', locale: 'en-US' } });
+  check('put tz/locale 200', r.status === 200 && r.json.settings.timezone === 'America/New_York' && r.json.settings.locale === 'en-US', JSON.stringify(r.json));
+  r = await api('/api/settings', { method: 'PUT', body: { timezone: 'Not/AZone' } });
+  check('invalid timezone 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { locale: 'en US!!' } });
+  check('invalid locale 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { reminder24Enabled: false } });
+  check('boolean setting still works', r.status === 200 && r.json.settings.reminder24Enabled === false, JSON.stringify(r.json));
+  r = await api('/api/settings', { method: 'PUT', body: { reminder24Enabled: true } });
+
+  // Create message with blank subject and 2 links
+  r = await api('/api/messages', { method: 'POST', body: { subject: '', recipients: ['person@example.com'], links: [ORIG1, ORIG2] } });
+  check('create 201', r.status === 201, JSON.stringify(r.json));
+  const msg = r.json;
+  check('two links created', msg.links && msg.links.length === 2, JSON.stringify(msg.links));
+  const link1 = msg.links[0], link2 = msg.links[1];
+
+  // Redirect before sent: exact URL, no click recorded
+  let red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual' });
+  check('pre-send redirect 302 exact', red.status === 302 && red.headers.get('location') === ORIG1, red.status + ' ' + red.headers.get('location'));
+  await sleep(600);
+  let d = await detail(msg.id);
+  check('pre-send click count 0', d.clickCount === 0, d.clickCount);
+  // Pixel before sent: no open
+  let pix = await fetch(BASE + '/p/' + msg.id + '.gif', { headers: { 'user-agent': 'test-agent' } });
+  check('pre-send pixel 200 gif', pix.status === 200 && (pix.headers.get('content-type') || '').includes('image/gif'), pix.status);
+  await sleep(400);
+  d = await detail(msg.id);
+  check('pre-send open count 0', Number(d.openCount) === 0, d.openCount);
+  check('sentAt null before send', !d.sentAt, d.sentAt);
+
+  // Mark sent with RFC id
+  r = await api('/api/messages/' + msg.id + '/sent', { method: 'POST', body: { subject: '', rfcMessageId: '<abc123@example.com>' } });
+  check('sent 200 with rfc bracketed', r.status === 200 && r.json.rfcMessageId === '<abc123@example.com>' && !!r.json.sentAt, JSON.stringify(r.json));
+  const firstSentAt = r.json.sentAt;
+  // Idempotent retry with a future scheduledAt must not move sentAt
+  const futureRetry = new Date(Date.now() + 3600e3).toISOString();
+  r = await api('/api/messages/' + msg.id + '/sent', { method: 'POST', body: { scheduledAt: futureRetry } });
+  check('idempotent retry preserves sentAt', r.json && r.json.sentAt === firstSentAt, JSON.stringify(r.json));
+
+  // Redirect after sent: exact URL incl query/fragment, click persisted
+  red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual' });
+  check('post-send redirect 302 exact', red.status === 302 && red.headers.get('location') === ORIG1, red.headers.get('location'));
+  d = await waitFor('click count 1', async () => { const x = await detail(msg.id); return x.clickCount === 1 ? x : null; });
+  check('click persisted count 1', !!d && d.clickCount === 1, d && d.clickCount);
+  check('detail rfc exposed', d && d.rfcMessageId === '<abc123@example.com>', d && d.rfcMessageId);
+  check('link1 clickCount 1', d && d.links.find(l => l.id === link1.id).clickCount === 1, JSON.stringify(d && d.links));
+  check('timeline has clicked', d && d.timeline.some(t => t.type === 'clicked' && t.url === ORIG1), JSON.stringify(d && d.timeline));
+  red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual' });
+  d = await waitFor('click count 2', async () => { const x = await detail(msg.id); return x.clickCount === 2 ? x : null; });
+  check('second click count 2', !!d && d.clickCount === 2, d && d.clickCount);
+
+  // Scheduled message: future sent_at blocks pixel and click until time arrives.
+  // Arrival is simulated later by moving sent_at in local D1 only (labeled simulation).
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Sched test', recipients: ['sched@example.com'], links: [ORIG2] } });
+  const sched = r.json;
+  const schedAt = new Date(Date.now() + 3600e3).toISOString();
+  r = await api('/api/messages/' + sched.id + '/sent', { method: 'POST', body: { scheduledAt: schedAt } });
+  check('scheduled sentAt is future stamp', r.json && Math.abs(Date.parse(r.json.sentAt) - Date.parse(schedAt)) < 2000, JSON.stringify(r.json));
+  red = await fetch(BASE + '/r/' + sched.links[0].id, { redirect: 'manual' });
+  check('scheduled pre-time redirect still exact', red.status === 302 && red.headers.get('location') === ORIG2, red.headers.get('location'));
+  await sleep(600);
+  d = await detail(sched.id);
+  check('scheduled pre-time click 0', d.clickCount === 0, d.clickCount);
+  pix = await fetch(BASE + '/p/' + sched.id + '.gif', { headers: { 'user-agent': 'test-agent' } });
+  await sleep(400);
+  d = await detail(sched.id);
+  check('scheduled pre-time open 0', Number(d.openCount) === 0, d.openCount);
+  console.log('SCHED_ID ' + sched.id);
+  console.log('SCHED_LINK ' + sched.links[0].id);
+
+  // Reminder timing: sent 25h ago via scheduledAt in the past; reminder24 due at sent+24h = about 1h ago.
+  const pastSent = new Date(Date.now() - 25 * 3600e3).toISOString();
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Reminder test', recipients: ['rem@example.com'] } });
+  const rem = r.json;
+  r = await api('/api/messages/' + rem.id + '/sent', { method: 'POST', body: { scheduledAt: pastSent } });
+  check('past scheduledAt accepted as sentAt', r.json && Math.abs(Date.parse(r.json.sentAt) - Date.parse(pastSent)) < 2000, JSON.stringify(r.json));
+  console.log('REM_ID ' + rem.id);
+  console.log('REM_SENT ' + r.json.sentAt);
+
+  // Self-addressed suppression vs control
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Self test', recipients: ['owner@example.com'] } });
+  const selfMsg = r.json;
+  await api('/api/messages/' + selfMsg.id + '/sent', { method: 'POST', body: {} });
+  pix = await fetch(BASE + '/p/' + selfMsg.id + '.gif', { headers: { 'user-agent': 'test-agent' } });
+  await sleep(600);
+  d = await detail(selfMsg.id);
+  check('self-addressed pixel suppressed', Number(d.openCount) === 0, d.openCount);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Other test', recipients: ['other@example.com'] } });
+  const otherMsg = r.json;
+  await api('/api/messages/' + otherMsg.id + '/sent', { method: 'POST', body: {} });
+  pix = await fetch(BASE + '/p/' + otherMsg.id + '.gif', { headers: { 'user-agent': 'test-agent' } });
+  d = await waitFor('control open 1', async () => { const x = await detail(otherMsg.id); return Number(x.openCount) === 1 ? x : null; });
+  check('other recipient pixel counted', !!d && Number(d.openCount) === 1, d && d.openCount);
+
+  // Pagination beyond the first page (background follows these pages)
+  const p1 = await api('/api/messages?limit=2&offset=0');
+  check('list page1 limit2 hasMore', !!(p1.json && p1.json.rows.length === 2 && p1.json.hasMore === true && p1.json.limit === 2 && p1.json.offset === 0), JSON.stringify(p1.json && {n: p1.json.rows.length, hasMore: p1.json.hasMore, limit: p1.json.limit, offset: p1.json.offset}));
+  const p2 = await api('/api/messages?limit=2&offset=2');
+  const ids1 = (p1.json.rows || []).map(x => x.id); const ids2 = (p2.json.rows || []).map(x => x.id);
+  check('list page2 disjoint from page1', ids2.length === 2 && ids2.every(id => !ids1.includes(id)), ids1.join(',') + ' | ' + ids2.join(','));
+  const pFar = await api('/api/messages?limit=2&offset=100000');
+  check('list beyond end empty no hasMore', !!(pFar.json && pFar.json.rows.length === 0 && pFar.json.hasMore === false), JSON.stringify(pFar.json));
+  const pAll = await api('/api/messages');
+  check('list default limit 1000', !!(pAll.json && pAll.json.limit === 1000), pAll.json && pAll.json.limit);
+
+  // Reminder DST exactness: due_at values are read back from local D1 by the driver.
+  const dstCases = [
+    ['DST_SPRING', '2026-03-08T06:30:00.000Z'],
+    ['DST_FALL', '2026-11-01T05:30:00.000Z']
+  ];
+  for (const [tag, sentAt] of dstCases) {
+    r = await api('/api/messages', { method: 'POST', body: { subject: 'DST ' + tag, recipients: ['dst@example.com'] } });
+    const dstMsg = r.json;
+    r = await api('/api/messages/' + dstMsg.id + '/sent', { method: 'POST', body: { scheduledAt: sentAt } });
+    check(tag + ' sentAt exact', r.json && r.json.sentAt === sentAt, JSON.stringify(r.json));
+    const baseMs = Date.parse(sentAt);
+    for (const hours of [24, 48, 72]) {
+      console.log(tag + '_EXPECT_' + hours + ' ' + new Date(baseMs + hours * 3600e3).toISOString());
+    }
+    console.log(tag + '_ID ' + dstMsg.id);
+  }
+
+  // Late open landing before the due reminder is processed must cancel it.
+  const lateSent = new Date(Date.now() - 25 * 3600e3).toISOString();
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Late open', recipients: ['late@example.com'] } });
+  const lateMsg = r.json;
+  await api('/api/messages/' + lateMsg.id + '/sent', { method: 'POST', body: { scheduledAt: lateSent } });
+  pix = await fetch(BASE + '/p/' + lateMsg.id + '.gif', { headers: { 'user-agent': 'late-agent' } });
+  d = await waitFor('late open counted', async () => { const x = await detail(lateMsg.id); return Number(x.openCount) === 1 ? x : null; });
+  check('late open counted before reminder processed', !!d, d && d.openCount);
+  console.log('LATEOPEN_ID ' + lateMsg.id);
+
+  // Concurrency target: driver parks every other job, forces this reminder due,
+  // fires two scheduled passes at once, and expects exactly one claim.
+  const concSent = new Date(Date.now() - 30 * 3600e3).toISOString();
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Concurrency', recipients: ['conc@example.com'] } });
+  const concMsg = r.json;
+  await api('/api/messages/' + concMsg.id + '/sent', { method: 'POST', body: { scheduledAt: concSent } });
+  console.log('CONC_ID ' + concMsg.id);
+
+  // Templates removed
+  r = await api('/api/templates');
+  check('templates GET 404', r.status === 404, r.status);
+  r = await api('/api/templates', { method: 'POST', body: { name: 'x' } });
+  check('templates POST 404', r.status === 404, r.status);
+
+  console.log('INTEGRATION RESULT pass=' + pass + ' fail=' + fail);
+  process.exit(fail ? 1 : 0);
+}
+main().catch(e => { console.error('ERROR', e); process.exit(2); });
