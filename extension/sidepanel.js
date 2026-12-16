@@ -698,6 +698,9 @@ async function loadServiceRows() {
     if (generation !== state.serviceGeneration) return;
     if (!data || !Array.isArray(data.rows)) throw new Error('The service returned an unexpected message list.');
     state.serviceRows = data.rows;
+    // A fresh list can carry new opens or clicks, so any cached message
+    // detail is stale. Clearing it here forces Details to refetch.
+    state.serviceDetails = {};
     setConfiguredServiceState();
     elements.serviceSettings.open = false;
     renderServiceRows(state.serviceRows);
