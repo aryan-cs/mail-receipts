@@ -236,6 +236,16 @@ async function recordClick(env, link, request) {
   return event;
 }
 
+function isSelfAddressed(env, recipientsJson) {
+  if (!env.ALERT_TO || !recipientsJson) return false;
+  try {
+    const list = JSON.parse(recipientsJson);
+    const owner = String(env.ALERT_TO).trim().toLowerCase();
+    return Array.isArray(list) && list.length > 0 &&
+      list.every(x => String(x).trim().toLowerCase() === owner);
+  } catch { return false; }
+}
+
 function isSelfViewRequest(request) {
   // Conservative self-open suppression: a pixel fetched by the sender's own
   // Gmail web view carries a mail.google.com Referer. Recipient mail clients
@@ -610,14 +620,7 @@ export default {
         // Check on request arrival, so a pixel fetched before the send marker cannot be counted later.
         try {
           const row = await env.DB.prepare('SELECT sent_at, recipients FROM messages WHERE id = ?').bind(id).first();
-          let selfAddressed = false;
-          if (env.ALERT_TO && row?.recipients) {
-            try {
-              const list = JSON.parse(row.recipients);
-              const owner = String(env.ALERT_TO).trim().toLowerCase();
-              if (Array.isArray(list) && list.length > 0 && list.every(x => String(x).trim().toLowerCase() === owner)) selfAddressed = true;
-            } catch { selfAddressed = false; }
-          }
+          const selfAddressed = isSelfAddressed(env, row?.recipients);
           if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request) && !selfAddressed) ctx.waitUntil(recordOpen(env, id, (request.headers.get('user-agent') || '').slice(0, 512) || null).catch(error => console.error('Open processing failed', error)));
         } catch (error) { console.error('Pixel lookup failed', error); }
       }
@@ -625,11 +628,17 @@ export default {
     }
     const clickMatch = url.pathname.match(/^\/r\/([0-9a-f-]{36})$/i);
     if (request.method === 'GET' && clickMatch) {
-      const link = await env.DB.prepare(`SELECT l.id, l.message_id, l.url, m.sent_at, m.subject
+      const link = await env.DB.prepare(`SELECT l.id, l.message_id, l.url, m.sent_at, m.subject, m.recipients
         FROM links l JOIN messages m ON m.id = l.message_id WHERE l.id = ?`)
         .bind(clickMatch[1]).first();
       if (!link) return json({ error: 'Not found' }, 404);
-      if (link.sent_at && Date.parse(link.sent_at) <= Date.now()) {
+      // Self-addressed messages (every recipient is the account owner) do
+      // not record clicks, mirroring the pixel route: the only person who
+      // can click is the sender testing their own copy. The pixel route's
+      // Gmail Referer guard is deliberately not mirrored here, because a
+      // real recipient clicking in Gmail web also sends a mail.google.com
+      // Referer and must still count. The redirect happens either way.
+      if (link.sent_at && Date.parse(link.sent_at) <= Date.now() && !isSelfAddressed(env, link.recipients)) {
         ctx.waitUntil(recordClick(env, link, request).catch(error => console.error('Click processing failed', error)));
       }
       return new Response(null, { status: 302, headers: {

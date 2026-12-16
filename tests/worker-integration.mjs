@@ -135,6 +135,23 @@ async function main() {
   d = await waitFor('click count 2', async () => { const x = await detail(msg.id); return x.clickCount === 2 ? x : null; });
   check('second click count 2', !!d && d.clickCount === 2, d && d.clickCount);
 
+  // Self-addressed message: clicks redirect but do not record, mirroring
+  // self-open suppression at the pixel route (owner is the only recipient).
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Self click test', recipients: ['owner@example.com'], links: [ORIG1] } });
+  const selfClick = r.json;
+  await api('/api/messages/' + selfClick.id + '/sent', { method: 'POST', body: {} });
+  red = await fetch(BASE + '/r/' + selfClick.links[0].id, { redirect: 'manual' });
+  check('self-addressed click still redirects exact', red.status === 302 && red.headers.get('location') === ORIG1, red.headers.get('location'));
+  await sleep(600);
+  d = await detail(selfClick.id);
+  check('self-addressed click count 0', d.clickCount === 0, d.clickCount);
+  // A normal recipient message clicked with a Gmail web Referer still
+  // counts: the pixel route's Referer guard must not be mirrored to clicks.
+  red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual', headers: { referer: 'https://mail.google.com/mail/u/0/#inbox' } });
+  check('gmail-referer click still redirects exact', red.status === 302 && red.headers.get('location') === ORIG1, red.headers.get('location'));
+  d = await waitFor('click count 3', async () => { const x = await detail(msg.id); return x.clickCount === 3 ? x : null; });
+  check('gmail-referer click counted', !!d && d.clickCount === 3, d && d.clickCount);
+
   // Scheduled message: future sent_at blocks pixel and click until time arrives.
   // Arrival is simulated later by moving sent_at in local D1 only (labeled simulation).
   r = await api('/api/messages', { method: 'POST', body: { subject: 'Sched test', recipients: ['sched@example.com'], links: [ORIG2] } });
