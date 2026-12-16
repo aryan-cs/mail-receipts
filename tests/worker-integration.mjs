@@ -256,6 +256,24 @@ async function main() {
   check('best-time suggestions future and labeled', r.status === 200 && r.json.suggestions.length === 3 &&
     r.json.suggestions.every(sg => (sg.source === 'history' || sg.source === 'fallback') && slotMs(sg) > Date.now()), JSON.stringify(r.json.suggestions));
 
+  // Input validation: link schemes, credential URLs, scheduledAt bounds,
+  // and detail payload must not expose ip_hash or user_agent.
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Bad scheme', recipients: ['bad@example.com'], links: ['javascript:alert(1)'] } });
+  check('javascript link rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Cred url', recipients: ['bad@example.com'], links: ['https://user:pass@example.com/x'] } });
+  check('credential url rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Ftp link', recipients: ['bad@example.com'], links: ['ftp://example.com/file'] } });
+  check('ftp link rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Bounds test', recipients: ['bounds@example.com'] } });
+  const boundsMsg = r.json;
+  r = await api('/api/messages/' + boundsMsg.id + '/sent', { method: 'POST', body: { scheduledAt: new Date(Date.now() + 400 * 24 * 3600e3).toISOString() } });
+  check('scheduledAt beyond 366 days rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages/' + boundsMsg.id + '/sent', { method: 'POST', body: { scheduledAt: 'not-a-date' } });
+  check('garbage scheduledAt rejected 400', r.status === 400, r.status);
+  const dr = await api('/api/messages/' + msg.id);
+  const firstClick = dr.json && dr.json.clicks && dr.json.clicks[0];
+  check('detail payload excludes ip_hash and user_agent', !!firstClick && !dr.text.includes('ip_hash') && !dr.text.includes('user_agent') && !('ipHash' in firstClick) && !('userAgent' in firstClick), JSON.stringify(firstClick));
+
   // Templates removed
   r = await api('/api/templates');
   check('templates GET 404', r.status === 404, r.status);
