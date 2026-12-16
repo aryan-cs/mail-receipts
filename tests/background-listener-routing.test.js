@@ -417,6 +417,64 @@ await acheck("startup: listener connects the live socket", async () => {
   assert.equal(ctx.sockets[0].url, "wss://svc.example/api/live");
 });
 
+
+await acheck("config status: configured HTTPS reports token presence without leaking it", async () => {
+  const ctx = makeContext();
+  await flush();
+  ctx.store.serviceConfig = { serviceUrl: "https://svc.example", apiToken: "sekret-token-value" };
+  const first = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
+  await flush();
+  assert.equal(first.responses[0].ok, true);
+  const data = first.responses[0].data;
+  assert.equal(data.serviceUrl, "https://svc.example");
+  assert.equal(data.hasApiToken, true);
+  assert.equal(data.permissionGranted, true);
+  assert.equal(data.deliverySupported, true);
+  assert.equal(data.deliveryWarning, "");
+  assert.equal(data.connected, false);
+  assert.ok(!("apiToken" in data));
+  assert.ok(!JSON.stringify(data).includes("sekret-token-value"));
+  ctx.sandbox.liveConnected = true;
+  const second = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
+  await flush();
+  assert.equal(second.responses[0].data.connected, true);
+  ctx.setPermission(false);
+  const third = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
+  await flush();
+  assert.equal(third.responses[0].data.permissionGranted, false);
+});
+
+await acheck("config status: empty stored token reports hasApiToken false with URL kept", async () => {
+  const ctx = makeContext();
+  await flush();
+  ctx.store.serviceConfig = { serviceUrl: "https://svc.example", apiToken: "" };
+  const res = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
+  await flush();
+  assert.equal(res.responses[0].ok, true);
+  assert.equal(res.responses[0].data.serviceUrl, "https://svc.example");
+  assert.equal(res.responses[0].data.hasApiToken, false);
+});
+
+await acheck("config status: local HTTP service reports delivery unsupported warning", async () => {
+  const ctx = makeContext();
+  await flush();
+  ctx.store.serviceConfig = { serviceUrl: "http://localhost:8799", apiToken: "tok" };
+  const res = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
+  await flush();
+  assert.equal(res.responses[0].ok, true);
+  assert.equal(res.responses[0].data.deliverySupported, false);
+  assert.match(res.responses[0].data.deliveryWarning, /Local services cannot receive tracking pixels/);
+});
+
+await acheck("config status: malformed stored URL surfaces an error instead of defaults", async () => {
+  const ctx = makeContext();
+  await flush();
+  ctx.store.serviceConfig = { serviceUrl: "not a url", apiToken: "tok" };
+  const res = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
+  await flush();
+  assert.equal(res.responses[0].ok, false);
+});
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 if (failures.length) {
   console.log("Failures:");
