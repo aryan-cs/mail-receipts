@@ -1484,11 +1484,24 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       if (!moreButton) return null;
       moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
       await new Promise(resolve => setTimeout(resolve, 150));
-      const url = extractGmailOriginalUrl(document.documentElement && document.documentElement.innerHTML);
-      try {
-        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-      } catch (_) {}
-      return url;
+      const htmlAfterMenu = document.documentElement && document.documentElement.innerHTML || '';
+      const directUrl = extractGmailOriginalUrl(htmlAfterMenu);
+      if (directUrl) {
+        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+        return directUrl;
+      }
+      const menuItems = Array.from(document.querySelectorAll('[role="menuitem"], [aria-label="Show original"], [data-tooltip*="Show original"]'));
+      const showOriginal = menuItems.find(el => /show original/i.test((el.getAttribute && el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')));
+      if (!showOriginal) {
+        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+        return null;
+      }
+      const inlineUrl = extractGmailOriginalUrl(showOriginal.outerHTML || '');
+      if (inlineUrl) return inlineUrl;
+      const capturePromise = chrome.runtime.sendMessage({ type: 'SERVICE_CAPTURE_ORIGINAL_URL' }).catch(() => null);
+      showOriginal.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+      const captured = await capturePromise;
+      return captured && typeof captured.url === 'string' ? captured.url : null;
     } catch (_) {
       return null;
     }

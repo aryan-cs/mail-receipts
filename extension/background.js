@@ -585,7 +585,57 @@ async function configureService(message) {
   return await safeConfigStatus();
 }
 
-async function handleServiceMessage(message) {
+
+async function captureShowOriginalUrl(sourceTabId, sourceWindowId) {
+  const sourceId = Number(sourceTabId);
+  const windowId = Number(sourceWindowId);
+  if (!Number.isFinite(sourceId) || !Number.isFinite(windowId)) {
+    throw new Error('Could not watch for Gmail original message tab.');
+  }
+  return await new Promise((resolve, reject) => {
+    const deadline = Date.now() + 10000;
+    let finished = false;
+    const cleanup = () => {
+      if (finished) return;
+      finished = true;
+      chrome.tabs.onCreated.removeListener(onCreated);
+      chrome.tabs.onUpdated.removeListener(onUpdated);
+      clearTimeout(timer);
+    };
+    const succeed = async (tabId, url) => {
+      if (finished) return;
+      cleanup();
+      try { if (Number.isFinite(tabId) && tabId !== sourceId) await chrome.tabs.remove(tabId); } catch (_) {}
+      resolve({ url });
+    };
+    const maybeCapture = async (tabId, tabLike) => {
+      if (finished || !tabLike) return;
+      const tab = tabLike;
+      if (tab.windowId !== windowId || tabId === sourceId) return;
+      const url = String(tab.pendingUrl || tab.url || '');
+      if (!url) return;
+      if (/^https:\/\/mail\.google\.com\/mail\/u\/0\/\?.*\bview=om\b/i.test(url)) {
+        await succeed(tabId, url);
+      }
+    };
+    const onCreated = tab => { void maybeCapture(tab && tab.id, tab); };
+    const onUpdated = (tabId, changeInfo, tab) => {
+      void maybeCapture(tabId, {
+        ...(tab || {}),
+        url: changeInfo && changeInfo.url ? changeInfo.url : (tab && tab.url),
+        pendingUrl: changeInfo && changeInfo.pendingUrl ? changeInfo.pendingUrl : (tab && tab.pendingUrl)
+      });
+    };
+    const timer = setTimeout(() => {
+      cleanup();
+      reject(new Error('Could not capture Gmail original message URL.'));
+    }, Math.max(250, deadline - Date.now()));
+    chrome.tabs.onCreated.addListener(onCreated);
+    chrome.tabs.onUpdated.addListener(onUpdated);
+  });
+}
+
+async function handleServiceMessage(message, sender) {
   switch (message.type) {
     case "SERVICE_GET_CONFIG":
       return await safeConfigStatus();
@@ -693,6 +743,9 @@ async function handleServiceMessage(message) {
       if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
       return await queueSentMark(message);
     }
+    case "SERVICE_CAPTURE_ORIGINAL_URL": {
+      return await captureShowOriginalUrl(sender && sender.tab && sender.tab.id, sender && sender.tab && sender.tab.windowId);
+    }
     default:
       throw new Error("Unknown service request.");
   }
@@ -707,7 +760,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     "SERVICE_GET_CONFIG", "SERVICE_CONFIGURE",
     "SERVICE_LINKS"
   ]);
-  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL"]);
+  const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL", "SERVICE_CAPTURE_ORIGINAL_URL"]);
   const sharedContexts = new Set([
     "SERVICE_LIST", "SERVICE_DETAIL", "SERVICE_GET_SETTINGS",
     "SERVICE_UPDATE_SETTINGS", "SERVICE_SYNC_LOCALE"
@@ -743,7 +796,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
     return true;
   }
 
-  handleServiceMessage(message)
+  handleServiceMessage(message, sender)
     .then(data => sendResponse({ ok: true, data }))
     .catch(error => sendResponse({
       ok: false,

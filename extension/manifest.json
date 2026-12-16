@@ -10,7 +10,8 @@
     "sidePanel",
     "storage",
     "notifications",
-    "alarms"
+    "alarms",
+    "tabs"
   ],
   "background": {
     "service_worker": "background.js"
