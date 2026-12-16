@@ -5,8 +5,6 @@
   const SENT_MESSAGE = "SERVICE_SENT";
   const GET_SETTINGS_MESSAGE = "SERVICE_GET_SETTINGS";
   const UPDATE_SETTINGS_MESSAGE = "SERVICE_UPDATE_SETTINGS";
-  const BEST_TIME_MESSAGE = "SERVICE_BEST_TIME";
-  const BEST_TIME_CALENDAR_MESSAGE = "SERVICE_BEST_TIME_CALENDAR";
   const OPEN_PANEL_MESSAGE = "SERVICE_OPEN_PANEL";
   const CONTROL_CLASS = "mail-view-compose-tracker";
   const PIXEL_CLASS = "mail-view-tracking-pixel";
@@ -19,7 +17,6 @@
     mail: '<path d="M4 4h16c1.1 0 2 .9 2 2v12c0 1.1-.9 2-2 2H4c-1.1 0-2-.9-2-2V6c0-1.1.9-2 2-2z"></path><polyline points="22,6 12,13 2,6"></polyline>',
     check: '<polyline points="20 6 9 17 4 12"></polyline>',
     alert: '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>',
-    calendar: '<rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line>',
     clock: '<circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>',
     loader: '<circle cx="12" cy="12" r="9" opacity="0.25"></circle><path d="M12 3a9 9 0 1 1-9 9"></path>',
     x: '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
@@ -156,17 +153,28 @@
     }
   }
 
+  function recordDebugMeta(name, value) {
+    try {
+      if (!document.documentElement) return;
+      if (value == null || value === '') document.documentElement.removeAttribute(name);
+      else document.documentElement.setAttribute(name, String(value).slice(0, 1000));
+    } catch (_) {}
+  }
+
   async function applyGmailSendMetadata(payload) {
     try {
+      recordDebugMeta('data-mail-view-last-meta', JSON.stringify({ url: payload && payload.url || '', ik: payload && payload.ik || '', text: String(payload && payload.text || '').slice(0, 200) }));
       const pending = nextPendingRfcCapture();
-      if (!pending) return;
+      if (!pending) { recordDebugMeta('data-mail-view-last-meta-status', 'no-pending-capture'); return; }
       let rfcMessageId = extractRfcMessageId(payload && payload.text) || (payload && payload.rfcMessageId) || null;
       if (!rfcMessageId) {
         const permMsgId = extractPermMsgId(payload && payload.text) || (payload && payload.permMsgId) || null;
         if (permMsgId) rfcMessageId = await fetchRfcMessageIdFromPermMsgId(permMsgId, payload && payload.ik);
       }
-      if (!rfcMessageId) return;
+      if (!rfcMessageId) { recordDebugMeta('data-mail-view-last-meta-status', 'no-rfc-from-meta'); return; }
       pending.resolved = true;
+      recordDebugMeta('data-mail-view-last-meta-status', 'resolved-rfc');
+      recordDebugMeta('data-mail-view-last-rfc', rfcMessageId);
       await messageRuntime(SENT_MESSAGE, {
         id: pending.id,
         subject: pending.subject,
@@ -174,6 +182,7 @@
         rfcMessageId
       });
     } catch (_) {
+      recordDebugMeta('data-mail-view-last-meta-status', 'exception');
       // Best-effort enrichment only.
     } finally {
       prunePendingRfcCaptures();
@@ -188,6 +197,7 @@
       if (window.__mailViewSendObserverInstalled) return;
       window.__mailViewSendObserverInstalled = true;
       const POST_TYPE = '__MAIL_VIEW_GMAIL_SEND_META';
+      const TRACE_TYPE = '__MAIL_VIEW_GMAIL_SEND_TRACE';
       const shouldWatch = () => {
         const el = document.documentElement;
         const until = el ? Number(el.getAttribute('data-mail-view-expect-send-meta-until') || 0) : 0;
@@ -205,11 +215,16 @@
         const match = decoded.match(/^\[\"cftp\",\"([a-z0-9]+)\"/i);
         return match ? match[1] : null;
       };
+      const trace = (extra) => {
+        if (!shouldWatch()) return;
+        window.postMessage({ type: TRACE_TYPE, ...(extra || {}) }, '*');
+      };
       const emit = (text, extra) => {
         if (!shouldWatch()) return;
         const body = String(text || '');
         const ik = (extra && extra.ik) || extractIkFromUrl(extra && extra.url) || extractIkFromUrl(body) || lastIk || null;
         if (ik) lastIk = ik;
+        trace({ url: extra && extra.url || '', ik: ik || '', matched: /msg-[af]:|message-id|rfc822msgid/i.test(body) ? '1' : '0' });
         if (!/msg-[af]:|message-id|rfc822msgid/i.test(body)) return;
         window.postMessage({ type: POST_TYPE, text: body.slice(0, 200000), ...(ik ? { ik } : {}), ...(extra || {}) }, '*');
       };
@@ -268,25 +283,25 @@
     const style = document.createElement("style");
     style.id = "mail-view-compose-styles";
     style.textContent = [
-      ".mail-view-compose-ui,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
-      "@media (prefers-color-scheme: dark){.mail-view-compose-ui,.mail-view-calendar,.mail-view-best-pop,.mail-view-schedule-notice{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}",
-      ".mail-view-compose-ui.mv-force-light,.mail-view-calendar.mv-force-light{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
-      ".mail-view-compose-ui.mv-force-dark,.mail-view-calendar.mv-force-dark{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}",
+      ".mail-view-compose-ui,.mail-view-schedule-notice{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
+      "@media (prefers-color-scheme: dark){.mail-view-compose-ui,.mail-view-schedule-notice{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}}",
+      ".mail-view-compose-ui.mv-force-light{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#2656c9;--mv-on-primary:#ffffff;--mv-primary-hover:#1d4eb8;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#2656c9;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(38,86,201,.55)}",
+      ".mail-view-compose-ui.mv-force-dark{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65)}",
       ".mail-view-compose-ui{display:block;width:100%;box-sizing:border-box;font-family:" + FONT + ";color:var(--mv-on)}",
       ".mail-view-compose-ui .mail-view-icon,.mail-view-controls-row .mail-view-icon{display:inline-flex;align-items:center;flex-shrink:0}",
       ".mail-view-controls-row{position:relative;display:flex;width:100%;align-items:center;justify-content:flex-start;flex-wrap:wrap;gap:6px;margin:0;box-sizing:border-box;z-index:100}",
       ".mail-view-controls-row-native{display:inline-flex;width:auto;max-width:none;height:28px;align-self:center;align-items:center;justify-content:flex-start;flex:0 0 auto;flex-wrap:nowrap;gap:0;margin:0;padding:0;vertical-align:middle;z-index:auto}",
       ".mail-view-native-scroll{min-inline-size:0;max-inline-size:100%;overflow-x:auto;overscroll-behavior-inline:contain}",
       ".mail-view-native-cell{width:1%;white-space:nowrap;vertical-align:middle;padding:0}",
-      ".mail-view-controls-row-native .mail-view-pill,.mail-view-controls-row-native .mail-view-best-pill{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;gap:0;justify-content:center;position:relative;isolation:isolate;flex:0 0 32px;border-radius:8px;background:transparent;color:var(--mv-native-ink,#444746)}",
-      ".mail-view-controls-row-native :is(.mail-view-pill,.mail-view-best-pill)::before{content:'';position:absolute;inset:2px;border-radius:8px;z-index:-1;pointer-events:none;background:var(--mv-button-surface,transparent)}",
+      ".mail-view-controls-row-native .mail-view-pill{width:32px;min-width:32px;height:32px;min-height:32px;padding:0;gap:0;justify-content:center;position:relative;isolation:isolate;flex:0 0 32px;border-radius:8px;background:transparent;color:var(--mv-native-ink,#444746)}",
+      ".mail-view-controls-row-native .mail-view-pill::before{content:'';position:absolute;inset:2px;border-radius:8px;z-index:-1;pointer-events:none;background:var(--mv-button-surface,transparent)}",
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']{--mv-button-surface:#d3e3fd;background:transparent;color:#3c4043}",
-      ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover,.mail-view-controls-row-native .mail-view-best-pill:hover{--mv-button-surface:var(--mv-native-hover,#f1f3f4);background:transparent;color:var(--mv-native-ink,#444746)}",
+      ".mail-view-controls-row-native .mail-view-pill[data-enabled='false']:hover{--mv-button-surface:var(--mv-native-hover,#f1f3f4);background:transparent;color:var(--mv-native-ink,#444746)}",
       ".mail-view-controls-row-native.mv-force-dark{--mv-native-ink:#c7c9c7;--mv-native-hover:#2c2c2c}",
       ".mail-view-controls-row-native .mail-view-pill[data-enabled='true']:hover{--mv-button-surface:#c2d7fa;background:transparent}",
       ".mail-view-controls-row-native .mail-view-icon svg{width:20px;height:20px}",
-      ".mail-view-controls-row-native .mail-view-pill:focus-within,.mail-view-controls-row-native .mail-view-best-pill:focus-visible{outline:none;box-shadow:none}",
-      ".mail-view-controls-row-native .mail-view-pill:has(input:focus-visible)::before,.mail-view-controls-row-native .mail-view-best-pill:focus-visible::before{background-color:color-mix(in srgb,currentColor 18%,var(--mv-button-surface,transparent))}",
+      ".mail-view-controls-row-native .mail-view-pill:focus-within{outline:none;box-shadow:none}",
+      ".mail-view-controls-row-native .mail-view-pill:has(input:focus-visible)::before{background-color:color-mix(in srgb,currentColor 18%,var(--mv-button-surface,transparent))}",
       ".mail-view-pill{position:relative;display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;border-radius:999px;border:none;background:transparent;color:var(--mv-on-dim);cursor:pointer;user-select:none;flex-shrink:0;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-pill:focus-within{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-pill input{position:absolute;inset:0;width:100%;height:100%;opacity:0;margin:0;cursor:pointer}",
@@ -295,9 +310,6 @@
       ".mail-view-pill[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-pill[data-disabled='true'] input{cursor:default}",
       ".mail-view-pill[data-disabled='true']{opacity:.55;cursor:default}",
-      ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
-      ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
       ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:4px;margin:4px 0;background:#d3e2fd;color:#202124;border:none;border-radius:999px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-state-bar[data-state='enabled']{background:#d3e2fd}",
       ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
@@ -321,73 +333,12 @@
       ".mail-view-state-action:disabled{background:rgba(255,255,255,.55);color:#5f6368;cursor:default}",
       ".mail-view-state-action[hidden]{display:none!important}",
       ".mail-view-vendor-notice{display:block;font-size:11px;line-height:16px;color:var(--mv-on-mute);margin:4px 0}",
-      ".mail-view-best-backdrop{position:fixed;inset:0;z-index:2147483646;background:transparent}",
-      ".mail-view-best-pop{position:fixed;width:360px;max-width:calc(100vw - 16px);max-height:82vh;overflow:auto;background:var(--mv-bg);color:var(--mv-on);border:none;border-radius:28px;box-shadow:0 24px 48px rgba(0,0,0,.5),0 4px 12px rgba(0,0,0,.4);z-index:2147483647;font-family:" + FONT + "}",
-      ".mail-view-best-head{display:flex;align-items:flex-start;justify-content:space-between;gap:10px;padding:16px 16px 6px}",
-      ".mail-view-best-title{font-size:13px;font-weight:700;color:var(--mv-on);line-height:1.3}",
-      ".mail-view-best-sub{font-size:11px;color:var(--mv-on-dim);line-height:1.4;margin-top:2px}",
-      ".mail-view-best-close{flex:0 0 auto;width:40px;height:40px;border:none;border-radius:50%;background:var(--mv-surface);color:var(--mv-on-dim);cursor:pointer;display:flex;align-items:center;justify-content:center;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-best-close:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
-      ".mail-view-best-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-best-list{display:grid}",
-      ".mail-view-best-row{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 16px}",
-      ".mail-view-best-when{font-size:12px;font-weight:600;color:var(--mv-on)}",
-      ".mail-view-best-meta{display:flex;align-items:center;gap:6px;margin-top:3px}",
-      ".mail-view-best-badge{font-size:10px;font-weight:600;padding:3px 10px;border-radius:999px;border:none}",
-      ".mail-view-best-badge-history{background:var(--mv-primary);color:var(--mv-on-primary)}",
-      ".mail-view-best-badge-fallback{background:var(--mv-surface);color:var(--mv-on-dim)}",
-      ".mail-view-best-opens{font-size:11px;color:var(--mv-on-mute)}",
-      ".mail-view-best-schedule{flex:0 0 auto;min-height:36px;padding:6px 14px;background:var(--mv-primary);color:var(--mv-on-primary);border:none;border-radius:999px;font-size:11px;font-weight:600;cursor:pointer;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-best-schedule:hover{background:var(--mv-primary-hover)}",
-      ".mail-view-best-schedule:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-best-schedule:disabled{background:var(--mv-surface-2);color:var(--mv-on-mute);cursor:default}",
-      ".mail-view-best-status{padding:8px 16px;font-size:11px;line-height:1.4;color:var(--mv-on-dim)}",
-      ".mail-view-best-status-error{color:var(--mv-error)}",
-      ".mail-view-best-foot{padding:10px 16px 14px;font-size:11px;color:var(--mv-on-mute);line-height:1.4}",
       ".mail-view-state-actions .mail-view-pill-links{border-radius:999px;padding:0 14px;height:40px;min-height:40px;background:transparent;color:var(--mv-on-dim)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']:hover{background:var(--mv-surface-2)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='true']{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
       ".mail-view-state-actions .mail-view-pill-links[data-enabled='false']{background:transparent;color:var(--mv-on-dim)}",
-      ".mail-view-calendar{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);width:760px;height:580px;max-width:94vw;max-height:92vh;background:var(--mv-bg);color:var(--mv-on);border:none;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55);z-index:2147483647;overflow:hidden;font-family:" + FONT + ";display:flex;flex-direction:column}",
-      ".mail-view-cal-head{display:flex;align-items:center;gap:8px;padding:12px 16px 8px;flex-wrap:wrap}",
-      ".mail-view-cal-title{font-size:14px;font-weight:600;color:var(--mv-on);margin-right:4px}",
-      ".mail-view-cal-navbtn{min-height:40px;padding:8px 16px;border:none;border-radius:999px;background:var(--mv-surface);color:var(--mv-on-dim);font-size:12px;font-weight:500;cursor:pointer;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-cal-navbtn:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
-      ".mail-view-cal-navbtn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-cal-month{font-size:14px;font-weight:600;color:var(--mv-on);min-width:130px;text-align:center}",
-      ".mail-view-cal-chip{display:inline-flex;align-items:center;gap:4px;padding:4px 10px;border-radius:999px;font-size:10px;font-weight:600}",
-      ".mail-view-cal-chip-sent{background:var(--mv-primary);color:var(--mv-on-primary)}",
-      ".mail-view-cal-chip-sched{background:var(--mv-surface);color:var(--mv-on)}",
-      ".mail-view-cal-trend{color:var(--mv-on-dim);font-size:11px;font-weight:600}",
-      ".mail-view-cal-dot{width:8px;height:8px;border-radius:50%;background:var(--mv-on);display:inline-block}",
-      ".mail-view-cal-help{width:40px;height:40px;border-radius:50%;border:none;background:var(--mv-surface);color:var(--mv-on-dim);cursor:pointer;font-size:12px;font-weight:700;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-cal-help:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
-      ".mail-view-cal-help:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-cal-legend{padding:2px 16px 8px;font-size:11px;line-height:1.5;color:var(--mv-on-dim)}",
-      ".mail-view-cal-sub{padding:2px 16px 8px;font-size:11px;color:var(--mv-on-mute)}",
-      ".mail-view-cal-body{flex:1;overflow:auto;min-height:0;padding:0 8px 8px}",
-      ".mail-view-cal-grid{display:grid;grid-template-columns:56px repeat(7,minmax(78px,1fr));gap:2px;min-width:640px}",
-      ".mail-view-cal-dh{position:sticky;top:0;background:var(--mv-bg);z-index:2;text-align:center;padding:6px 2px;font-size:11px;color:var(--mv-on-mute);font-weight:600}",
-      ".mail-view-cal-dh-num{display:block;font-size:14px;color:var(--mv-on)}",
-      ".mail-view-cal-dh-today .mail-view-cal-dh-num{display:inline-block;background:var(--mv-primary);color:var(--mv-on-primary);border-radius:999px;padding:1px 9px}",
-      ".mail-view-cal-th{font-size:11px;color:var(--mv-on-mute);text-align:right;padding:4px 8px 0 0;height:32px;box-sizing:border-box}",
-      ".mail-view-cal-cell{height:32px;border:none;border-radius:999px;background:var(--mv-surface-low);padding:0;margin:0;font-family:inherit;font-size:10px;color:var(--mv-on-dim);cursor:default;text-align:center;overflow:hidden;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      "button.mail-view-cal-cell{cursor:pointer}",
-      "button.mail-view-cal-cell:hover{background:var(--mv-surface);color:var(--mv-on)}",
-      "button.mail-view-cal-cell:focus-visible{outline:none;box-shadow:inset 0 0 0 2px var(--mv-halo)}",
-      ".mail-view-cal-cell[data-past='true']{color:var(--mv-on-mute);opacity:.55}",
-      ".mail-view-cal-cell[data-suggested='true']{box-shadow:inset 0 0 0 2px var(--mv-primary);background:var(--mv-surface-2);color:var(--mv-on);font-weight:700}",
-      ".mail-view-cal-cell[data-selected='true']{background:var(--mv-primary)!important;color:var(--mv-on-primary)!important;box-shadow:inset 0 0 0 2px var(--mv-primary)}",
-      ".mail-view-cal-foot{display:flex;align-items:center;gap:10px;padding:12px 16px 16px;flex-wrap:wrap}",
-      ".mail-view-cal-chosen{font-size:12px;font-weight:600;color:var(--mv-on);flex:1;min-width:160px}",
-      ".mail-view-cal-schedule-btn{min-height:40px;padding:8px 18px;background:var(--mv-primary);color:var(--mv-on-primary);border:none;border-radius:999px;font-size:12px;font-weight:600;cursor:pointer;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-cal-schedule-btn:hover:not(:disabled){background:var(--mv-primary-hover)}",
-      ".mail-view-cal-schedule-btn:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-cal-schedule-btn:disabled{background:var(--mv-surface-2);color:var(--mv-on-mute);cursor:default}",
-      ".mail-view-cal-nowline{box-shadow:inset 0 0 0 2px var(--mv-error)}",
-      "@media (max-width:680px){.mail-view-cal-grid{grid-template-columns:44px repeat(7,minmax(46px,1fr));min-width:0}.mail-view-cal-cell{font-size:8px}.mail-view-cal-month{min-width:100px}}",
-      "@media (prefers-reduced-motion:reduce){.mail-view-compose-ui *,.mail-view-calendar *,.mail-view-best-pop *{transition-duration:.01ms!important;animation-duration:.01ms!important}}"
+      "@media (prefers-reduced-motion:reduce){.mail-view-compose-ui *{transition-duration:.01ms!important;animation-duration:.01ms!important}}"
     ].join("\n");
     document.head.appendChild(style);
   }
@@ -1558,14 +1509,6 @@
     element.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true, view: window }));
   }
 
-  function fillInput(input, value) {
-    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")?.set;
-    if (setter) setter.call(input, value);
-    else input.value = value;
-    input.dispatchEvent(new Event("input", { bubbles: true }));
-    input.dispatchEvent(new Event("change", { bubbles: true }));
-  }
-
   function findByText(root, selector, pattern) {
     for (const element of root.querySelectorAll(selector)) {
       if (!visible(element)) continue;
@@ -1593,31 +1536,6 @@
     return buttons.find(button => /schedule/i.test(labelOf(button))) || null;
   }
 
-  function findDatePicker() {
-    const marked = document.querySelector('[jscontroller="fgJzdd"]');
-    if (marked && visible(marked)) return marked.closest('[role="dialog"]') || marked;
-    for (const dialog of document.querySelectorAll('[role="dialog"]')) {
-      if (!visible(dialog)) continue;
-      const hasInput = Array.from(dialog.querySelectorAll("input")).some(input => visible(input));
-      const hasGrid = Boolean(dialog.querySelector('[role="grid"], [role="gridcell"], td'));
-      if (hasInput && hasGrid && /schedule/i.test(cleanText(dialog.innerText || dialog.textContent, 400))) {
-        return dialog;
-      }
-    }
-    return null;
-  }
-
-  function findQuickMenu() {
-    const marked = document.querySelector('.ZkmAeb[role="menu"]');
-    if (marked && visible(marked)) return marked;
-    for (const menu of document.querySelectorAll('[role="menu"]')) {
-      if (!visible(menu)) continue;
-      const text = cleanText(menu.innerText || menu.textContent, 400).toLowerCase();
-      if (/tomorrow|later today|pick date|this afternoon|next week/.test(text)) return menu;
-    }
-    return null;
-  }
-
   function findTimeInput(scope) {
     const inputs = Array.from(scope.querySelectorAll("input")).filter(input => visible(input) && input.type !== "hidden" && input.type !== "search");
     if (!inputs.length) return null;
@@ -1631,51 +1549,6 @@
     const byType = inputs.filter(input => input.type === "time");
     if (byType.length === 1) return byType[0];
     return null;
-  }
-
-  function findMonthButton(scope, forward) {
-    const buttons = Array.from(scope.querySelectorAll('button, [role="button"]')).filter(visible);
-    const pattern = forward ? /next month/i : /(previous|prev) month/i;
-    const labeled = buttons.filter(button => pattern.test([button.getAttribute("aria-label"), button.getAttribute("data-tooltip"), button.title].filter(Boolean).join(" ")));
-    if (labeled.length === 1) return labeled[0];
-    if (labeled.length > 1) return null;
-    const chevrons = buttons.filter(button => ["\u203a", "\u00bb", ">", "\u2039", "\u00ab", "<"].includes(cleanText(button.innerText || button.textContent, 10)));
-    if (chevrons.length === 2) return forward ? chevrons[1] : chevrons[0];
-    return null;
-  }
-
-  function findDayCell(scope, day) {
-    const candidates = Array.from(scope.querySelectorAll('[role="gridcell"], td, [role="button"], button, div, span'))
-      .filter(element => visible(element) && cleanText(element.innerText || element.textContent, 20) === String(day));
-    if (!candidates.length) return null;
-    const score = element => {
-      let value = 0;
-      if (element.getAttribute("role") === "gridcell") value += 40;
-      if (element.tagName === "TD") value += 30;
-      if (element.tagName === "BUTTON") value += 20;
-      if (String(element.style.cursor || "") === "pointer") value += 5;
-      if (element.children.length === 0) value += 5;
-      return value;
-    };
-    candidates.sort((a, b) => score(b) - score(a));
-    return candidates[0];
-  }
-
-  async function selectCalendarDate(scope, year, month, day) {
-    const marked = scope.querySelector("[data-scheduled-send-default-date]") || scope;
-    const defaultMs = parseInt(marked.dataset?.scheduledSendDefaultDate || "0", 10) || Date.now();
-    const shownDate = new Date(defaultMs);
-    const diff = (year - shownDate.getFullYear()) * 12 + (month - (shownDate.getMonth() + 1));
-    for (let i = 0; i < Math.abs(diff); i += 1) {
-      const button = findMonthButton(scope, diff > 0);
-      if (!button) return false;
-      simulateClick(button);
-      await new Promise(resolve => setTimeout(resolve, 160));
-    }
-    const cell = await waitFor(() => findDayCell(scope, day), 3000);
-    if (!cell) return false;
-    simulateClick(cell);
-    return true;
   }
 
   function scheduleScopeOf(element) {
@@ -1746,382 +1619,6 @@
       notice.textContent = message;
     }
     if (state) setStatus(state, message, true);
-  }
-
-  function verifyPickerDisplays(scope, year, month, day, hour, minute) {
-    if (!scope) return false;
-    const text = cleanText(scope.innerText || scope.textContent, 800);
-    const monthNames = ["January","February","March","April","May","June","July","August","September","October","November","December"];
-    const hm = text.match(new RegExp("(" + monthNames.join("|") + ")\\s+(\\d{4})", "i"));
-    if (hm) {
-      const shownMonth = monthNames.findIndex(n => n.toLowerCase() === hm[1].toLowerCase()) + 1;
-      if (shownMonth !== month || Number(hm[2]) !== year) return false;
-    }
-    const selected = scope.querySelector('[aria-selected="true"], [data-selected="true"]');
-    if (!selected) return false;
-    if (cleanText(selected.innerText || selected.textContent, 20) !== String(day)) return false;
-    const timeInput = findTimeInput(scope);
-    if (!timeInput) return false;
-    const parsed = parseTimeText(timeInput.value);
-    if (!parsed) return false;
-    return parsed.hour === hour && parsed.minute === minute;
-  }
-
-  async function triggerGmailScheduleSend(state, suggestion) {
-    const trigger = findScheduleTrigger(state);
-    if (!trigger) return false;
-    const parts = String(suggestion.date || "").split("-").map(Number);
-    if (parts.length !== 3 || parts.some(value => !Number.isFinite(value))) return false;
-    const hour = Math.max(0, Math.min(23, Math.trunc(Number(suggestion.hour) || 0)));
-    const minute = Math.max(0, Math.min(59, Math.trunc(Number(suggestion.minute) || 0)));
-    state.awaitingScheduleAt = Date.now();
-    simulateClick(trigger);
-    const item = await waitFor(() => {
-      const found = findByText(document, '[role="menuitem"], [role="option"], [role="button"], button', /^\s*schedule send\s*$/i);
-      return found && resolveScheduleState(found) === state ? found : (found && awaitingStates().length === 1 && awaitingStates()[0] === state ? (tagScheduleScope(state, found), found) : null);
-    }, 3000);
-    if (!item) return false;
-    tagScheduleScope(state, item);
-    simulateClick(item);
-    const next = await waitFor(() => {
-      const menu = findQuickMenu();
-      if (menu) {
-        const resolved = resolveScheduleState(menu);
-        if (resolved === state) return menu;
-        if (!resolved && awaitingStates().length === 1 && awaitingStates()[0] === state) { tagScheduleScope(state, menu); return menu; }
-        return null;
-      }
-      const picker = findDatePicker();
-      if (picker) {
-        const resolved = resolveScheduleState(picker);
-        if (resolved === state) return picker;
-        if (!resolved && awaitingStates().length === 1 && awaitingStates()[0] === state) { tagScheduleScope(state, picker); return picker; }
-      }
-      return null;
-    }, 3000);
-    if (!next) return false;
-    let picker = null;
-    if (next.getAttribute && next.getAttribute("role") === "menu") {
-      tagScheduleScope(state, next);
-      const pickItem = findByText(next, '[role="menuitem"], [role="option"], [role="button"], button', /pick date/i);
-      if (!pickItem) {
-        showScheduleNotice(next, state, "Mail Receipts could not find Gmail's recognized Pick date & time option. Schedule was not changed.");
-        return false;
-      }
-      simulateClick(pickItem);
-      picker = await waitFor(() => {
-        const foundPicker = findDatePicker();
-        if (!foundPicker) return null;
-        const resolved = resolveScheduleState(foundPicker);
-        if (resolved === state) return foundPicker;
-        if (!resolved && awaitingStates().length === 1 && awaitingStates()[0] === state) { tagScheduleScope(state, foundPicker); return foundPicker; }
-        return null;
-      }, 3000);
-      if (!picker) return false;
-    } else {
-      picker = next;
-    }
-    tagScheduleScope(state, picker);
-    const okDate = await selectCalendarDate(picker, parts[0], parts[1], parts[2]);
-    if (!okDate) return false;
-    await new Promise(resolve => setTimeout(resolve, 220));
-    const timeInput = findTimeInput(picker);
-    if (!timeInput) return false;
-    const suffix = hour < 12 ? "AM" : "PM";
-    const displayHour = hour % 12 === 0 ? 12 : hour % 12;
-    fillInput(timeInput, displayHour + ":" + String(minute).padStart(2, "0") + " " + suffix);
-    await new Promise(resolve => setTimeout(resolve, 120));
-    if (!verifyPickerDisplays(picker, parts[0], parts[1], parts[2], hour, minute)) {
-      showScheduleNotice(picker, state, "Mail Receipts could not verify the date and time shown in Gmail's picker. Nothing was scheduled.");
-      return false;
-    }
-    const when = new Date(parts[0], parts[1] - 1, parts[2], hour, minute, 0, 0);
-    state.pendingScheduleExpectation = when.toISOString();
-    state.pendingScheduledAt = when.toISOString();
-    return true;
-  }
-
-  function closeBestTimePopup(state) {
-    if (state.bestPopup) state.bestPopup.remove();
-    if (state.bestBackdrop) state.bestBackdrop.remove();
-    state.bestPopup = null;
-    state.bestBackdrop = null;
-    if (state.bestOutsideHandler) {
-      document.removeEventListener("click", state.bestOutsideHandler, true);
-      state.bestOutsideHandler = null;
-    }
-    if (state.bestKeyHandler) {
-      document.removeEventListener("keydown", state.bestKeyHandler);
-      state.bestKeyHandler = null;
-    }
-  }
-
-  function bestTimePopupStatus(state, message, isError) {
-    if (!state.bestStatusEl) return;
-    state.bestStatusEl.textContent = message || "";
-    state.bestStatusEl.classList.toggle("mail-view-best-status-error", Boolean(isError));
-  }
-
-  async function scheduleSuggestion(state, suggestion, statusEl) {
-    if (statusEl) {
-      statusEl.textContent = "Opening Gmail Schedule send...";
-      statusEl.classList.remove("mail-view-best-status-error");
-    }
-    setStatus(state, "Opening Gmail Schedule send...");
-    const ok = await triggerGmailScheduleSend(state, suggestion).catch(() => false);
-    const label = suggestion.label || suggestion.date;
-    if (!ok) {
-      const message = "Could not open Gmail's Schedule send picker automatically. Open it with the arrow next to Send and pick " + label + " yourself.";
-      if (statusEl) {
-        statusEl.textContent = message;
-        statusEl.classList.add("mail-view-best-status-error");
-      }
-      setStatus(state, message, true);
-      return;
-    }
-    const parts = String(suggestion.date || "").split("-").map(Number);
-    if (parts.length === 3 && parts.every(Number.isFinite)) {
-      const when = new Date(parts[0], parts[1] - 1, parts[2], Math.trunc(Number(suggestion.hour) || 0), Math.trunc(Number(suggestion.minute) || 0), 0, 0);
-      if (Number.isFinite(when.getTime())) state.pendingScheduledAt = when.toISOString();
-    }
-    closeBestTimePopup(state);
-    setStatus(state, "Gmail Schedule send is filled for " + label + ". Confirm in the picker to schedule.");
-  }
-
-  function calDateStr(d) {
-    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
-  }
-  function calMonday(dateStr) {
-    const d = dateStr ? new Date(dateStr + "T12:00:00") : new Date();
-    if (!Number.isFinite(d.getTime())) return new Date();
-    const shift = (d.getDay() + 6) % 7;
-    d.setDate(d.getDate() - shift);
-    d.setHours(12, 0, 0, 0);
-    return d;
-  }
-  function calHourLabel(hour) {
-    const suffix = hour < 12 ? "AM" : "PM";
-    const h = hour % 12 === 0 ? 12 : hour % 12;
-    return h + ":00 " + suffix;
-  }
-  function calDayLabel(dateStr) {
-    const d = new Date(dateStr + "T12:00:00");
-    if (!Number.isFinite(d.getTime())) return dateStr;
-    return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
-  }
-
-  function openBestTimePopup(state, anchor) {
-    if (state.bestPopup) { closeBestTimePopup(state); return; }
-    addStyle();
-    const backdrop = el("div", "mail-view-best-backdrop");
-    backdrop.style.background = "rgba(0,0,0,0.4)";
-    const popup = el("div", "mail-view-calendar mail-view-best-pop");
-    popup.setAttribute("role", "dialog");
-    popup.setAttribute("aria-label", "Schedule Send");
-    popup.dataset.mailViewBestTime = "1";
-    popup.dataset.mailViewCalendar = "1";
-
-    const head = el("div", "mail-view-cal-head");
-    const title = el("span", "mail-view-cal-title", "Schedule Send");
-    const todayBtn = el("button", "mail-view-cal-navbtn", "Today"); todayBtn.type = "button";
-    const prevWeek = el("button", "mail-view-cal-navbtn", "\u2039"); prevWeek.type = "button"; prevWeek.setAttribute("aria-label", "Previous week");
-    const monthLabel = el("span", "mail-view-cal-month", "");
-    const nextWeek = el("button", "mail-view-cal-navbtn", "\u203a"); nextWeek.type = "button"; nextWeek.setAttribute("aria-label", "Next week");
-    const prevMonth = el("button", "mail-view-cal-navbtn", "\u00ab"); prevMonth.type = "button"; prevMonth.setAttribute("aria-label", "Previous month");
-    const nextMonth = el("button", "mail-view-cal-navbtn", "\u00bb"); nextMonth.type = "button"; nextMonth.setAttribute("aria-label", "Next month");
-    const spacer = el("span"); spacer.style.flex = "1";
-    const trend = el("span", "mail-view-cal-trend"); trend.hidden = true;
-    trend.innerHTML = '<span class="mail-view-cal-dot"></span> Trending';
-    const sentChip = el("span", "mail-view-cal-chip mail-view-cal-chip-sent", "");
-    const schedChip = el("span", "mail-view-cal-chip mail-view-cal-chip-sched", "");
-    sentChip.hidden = true; schedChip.hidden = true;
-    const helpBtn = el("button", "mail-view-cal-help", "?"); helpBtn.type = "button"; helpBtn.setAttribute("aria-label", "Calendar help");
-    const closeBtn = el("button", "mail-view-best-close");
-    closeBtn.type = "button"; closeBtn.setAttribute("aria-label", "Close Schedule Send");
-    closeBtn.appendChild(svgIcon("x", 16));
-    closeBtn.addEventListener("click", () => closeBestTimePopup(state));
-    head.append(title, todayBtn, prevWeek, monthLabel, nextWeek, prevMonth, nextMonth, spacer, trend, sentChip, schedChip, helpBtn, closeBtn);
-
-    const legend = el("div", "mail-view-cal-legend");
-    legend.hidden = true;
-    legend.textContent = "Outlined slots are suggested or historically busy. The light chip counts sent mail that week, the dark chip counts scheduled mail. Click a future slot, then Schedule. Historical highlighting comes only from recorded opens.";
-    helpBtn.addEventListener("click", () => { legend.hidden = !legend.hidden; });
-
-    const sub = el("div", "mail-view-cal-sub", "Loading your sending pattern...");
-    const body = el("div", "mail-view-cal-body");
-    const grid = el("div", "mail-view-cal-grid");
-    body.appendChild(grid);
-
-    const statusEl = el("div", "mail-view-best-status");
-    statusEl.setAttribute("role", "status"); statusEl.setAttribute("aria-live", "polite");
-
-    const foot = el("div", "mail-view-cal-foot");
-    const chosenEl = el("span", "mail-view-cal-chosen", "Select a future time slot");
-    const dashBtn = el("button", "mail-view-cal-navbtn", "Open Dashboard"); dashBtn.type = "button";
-    dashBtn.addEventListener("click", event => { event.preventDefault(); void openPanelSection(state); });
-    const scheduleBtn = el("button", "mail-view-cal-schedule-btn", "Schedule");
-    scheduleBtn.type = "button"; scheduleBtn.disabled = true;
-    foot.append(chosenEl, dashBtn, scheduleBtn);
-
-    popup.append(head, legend, sub, body, statusEl, foot);
-    document.body.append(backdrop, popup);
-    state.bestPopup = popup; state.bestBackdrop = backdrop; state.bestStatusEl = statusEl;
-    state.bestOutsideHandler = event => {
-      if (!popup.contains(event.target) && !(anchor && anchor.contains(event.target))) closeBestTimePopup(state);
-    };
-    state.bestKeyHandler = event => { if (event.key === "Escape") closeBestTimePopup(state); };
-    setTimeout(() => {
-      if (state.bestPopup === popup) {
-        document.addEventListener("click", state.bestOutsideHandler, true);
-        document.addEventListener("keydown", state.bestKeyHandler);
-        backdrop.addEventListener("click", () => closeBestTimePopup(state));
-      }
-    }, 0);
-
-    let weekStart = calMonday("");
-    let selected = null; // {date,hour}
-    let calData = null;
-
-    function suggestionFor(dateStr, hour) {
-      if (!calData) return null;
-      const all = [].concat(calData.suggestions || []);
-      return all.find(x => x.date === dateStr && Number(x.hour) === hour) || null;
-    }
-    function renderGrid(data) {
-      calData = data;
-      const days = Array.isArray(data.days) ? data.days : [];
-      const first = days[0] ? new Date(days[0].date + "T12:00:00") : weekStart;
-      const last = days[days.length - 1] ? new Date(days[days.length - 1].date + "T12:00:00") : weekStart;
-      if (first.getMonth() === last.getMonth()) {
-        monthLabel.textContent = first.toLocaleDateString([], { month: "long", year: "numeric" });
-      } else {
-        monthLabel.textContent = first.toLocaleDateString([], { month: "short" }) + " \u2013 " + last.toLocaleDateString([], { month: "short", year: "numeric" });
-      }
-      popup.dataset.weekStart = data.weekStart || calDateStr(weekStart);
-      let sentTotal = 0, schedTotal = 0;
-      for (const d of days) { sentTotal += Number(d.sentCount) || 0; schedTotal += Number(d.scheduledCount) || 0; }
-      sentChip.textContent = "Sent " + sentTotal; sentChip.hidden = sentTotal === 0;
-      schedChip.textContent = "Scheduled " + schedTotal; schedChip.hidden = schedTotal === 0;
-      trend.hidden = !(data.source === "history");
-      const historical = data.source === "history";
-      sub.textContent = historical
-        ? "Based on " + (data.sampleSize || 0) + " recorded opens. Outlined slots are the hours your recipients opened most."
-        : "No historical pattern yet. Outlined slots are suggested weekday morning slots, not based on recorded opens.";
-      state.bestCalendarSource = data.source || "fallback";
-
-      const combos = Array.isArray(data.combos) ? data.combos : (Array.isArray(data.bestCombos) ? data.bestCombos : []);
-      const comboSet = new Set(combos.map(c => Number(c.weekday) + "T" + Number(c.hour)));
-      const dayNames = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
-      grid.replaceChildren();
-      const corner = el("div", "mail-view-cal-dh", "");
-      grid.appendChild(corner);
-      const todayStr = calDateStr(new Date());
-      for (const day of days) {
-        const d = new Date(day.date + "T12:00:00");
-        const dh = el("div", "mail-view-cal-dh" + (day.date === todayStr ? " mail-view-cal-dh-today" : ""));
-        dh.append(el("span", "", dayNames[d.getDay()]), el("span", "mail-view-cal-dh-num", String(d.getDate())));
-        grid.appendChild(dh);
-      }
-      const now = new Date();
-      for (let hour = 0; hour < 24; hour += 1) {
-        const th = el("div", "mail-view-cal-th", calHourLabel(hour).replace(":00 ", " "));
-        grid.appendChild(th);
-        for (const day of days) {
-          const cellDate = new Date(day.date + "T00:00:00");
-          cellDate.setHours(hour, 0, 0, 0);
-          const future = cellDate.getTime() > now.getTime() + 30 * 60_000;
-          const sug = suggestionFor(day.date, hour);
-          const isCombo = historical && comboSet.has(Number(day.weekday) + "T" + hour);
-          const sentN = (day.sentByHour || [])[hour] || 0;
-          const schedN = (day.scheduledByHour || [])[hour] || 0;
-          const opensN = (day.opensByHour || [])[hour] || 0;
-          if (!future) {
-            const c = el("div", "mail-view-cal-cell");
-            c.dataset.past = "true"; c.dataset.date = day.date; c.dataset.hour = String(hour);
-            if (sentN || schedN || opensN) c.textContent = (sentN ? "Sent " + sentN + " " : "") + (schedN ? "Sched " + schedN + " " : "") + (opensN ? "Opens " + opensN : "");
-            grid.appendChild(c);
-          } else {
-            const btn = el("button", "mail-view-cal-cell");
-            btn.type = "button";
-            btn.dataset.date = day.date; btn.dataset.hour = String(hour);
-            if (sug || isCombo) { btn.dataset.suggested = "true"; }
-            if (historical && isCombo) btn.style.background = "";
-            if (selected && selected.date === day.date && selected.hour === hour) btn.dataset.selected = "true";
-            const parts = [];
-            if (schedN) parts.push("Sched " + schedN);
-            if (sentN) parts.push("Sent " + sentN);
-            if (sug) parts.push(sug.source === "history" ? "Suggested" : "Suggested slot");
-            else if (isCombo) parts.push("Busy");
-            btn.textContent = parts.join(" \u00b7 ");
-            btn.setAttribute("aria-label", calDayLabel(day.date) + " " + calHourLabel(hour) + (sug ? ", suggested" : ""));
-            btn.addEventListener("click", () => {
-              selected = { date: day.date, hour };
-              chosenEl.textContent = calDayLabel(day.date) + " at " + calHourLabel(hour);
-              scheduleBtn.disabled = false;
-              grid.querySelectorAll("[data-selected='true']").forEach(n => n.removeAttribute("data-selected"));
-              btn.dataset.selected = "true";
-            });
-            grid.appendChild(btn);
-          }
-        }
-      }
-      // scroll to suggested or current hour
-      requestAnimationFrame(() => {
-        const targetHour = (data.suggestions && data.suggestions[0] ? Number(data.suggestions[0].hour) : new Date().getHours());
-        body.scrollTop = Math.max(0, (targetHour * 28) - 60);
-      });
-    }
-
-    async function loadWeek(dateStr) {
-      statusEl.textContent = "Loading calendar...";
-      statusEl.classList.remove("mail-view-best-status-error");
-      const response = await messageRuntime(BEST_TIME_CALENDAR_MESSAGE, {
-        utcOffsetMinutes: -new Date().getTimezoneOffset(),
-        date: dateStr || calDateStr(weekStart)
-      });
-      if (state.bestPopup !== popup) return;
-      if (!response?.ok || !response.data || !Array.isArray(response.data.days)) {
-        // Fall back to legacy best-time suggestions as a sparse calendar
-        const legacy = await messageRuntime(BEST_TIME_MESSAGE, { utcOffsetMinutes: -new Date().getTimezoneOffset() });
-        if (state.bestPopup !== popup) return;
-        if (!legacy?.ok || !legacy.data?.suggestions?.length) throw new Error(response?.error || "The schedule calendar is unavailable right now.");
-        const sug = legacy.data.suggestions;
-        const days = [];
-        for (let i = 0; i < 7; i += 1) {
-          const d = new Date(weekStart); d.setDate(d.getDate() + i);
-          days.push({ date: calDateStr(d), weekday: d.getDay(), sentCount: 0, scheduledCount: 0, openCount: 0, sentByHour: new Array(24).fill(0), scheduledByHour: new Array(24).fill(0), opensByHour: new Array(24).fill(0) });
-        }
-        renderGrid({ source: legacy.data.source, sampleSize: legacy.data.sampleSize, weekStart: calDateStr(weekStart), days, suggestions: sug, combos: [] });
-        statusEl.textContent = "";
-        return;
-      }
-      renderGrid(response.data);
-      statusEl.textContent = "";
-    }
-
-    todayBtn.addEventListener("click", () => { weekStart = calMonday(""); selected = null; scheduleBtn.disabled = true; chosenEl.textContent = "Select a future time slot"; void loadWeek(calDateStr(weekStart)).catch(e => { statusEl.textContent = e?.message || "Could not load calendar."; statusEl.classList.add("mail-view-best-status-error"); }); });
-    prevWeek.addEventListener("click", () => { weekStart.setDate(weekStart.getDate() - 7); void loadWeek(calDateStr(weekStart)).catch(e => { statusEl.textContent = e?.message || "Could not load calendar."; }); });
-    nextWeek.addEventListener("click", () => { weekStart.setDate(weekStart.getDate() + 7); void loadWeek(calDateStr(weekStart)).catch(e => { statusEl.textContent = e?.message || "Could not load calendar."; }); });
-    prevMonth.addEventListener("click", () => { const d = new Date(weekStart); d.setDate(1); d.setMonth(d.getMonth() - 1); weekStart = calMonday(calDateStr(d)); void loadWeek(calDateStr(weekStart)).catch(e => { statusEl.textContent = e?.message || "Could not load calendar."; }); });
-    nextMonth.addEventListener("click", () => { const d = new Date(weekStart); d.setDate(1); d.setMonth(d.getMonth() + 1); weekStart = calMonday(calDateStr(d)); void loadWeek(calDateStr(weekStart)).catch(e => { statusEl.textContent = e?.message || "Could not load calendar."; }); });
-
-    scheduleBtn.addEventListener("click", () => {
-      if (!selected) return;
-      const sug = suggestionFor(selected.date, selected.hour) || {
-        date: selected.date, hour: selected.hour, minute: 0, source: calData && calData.source === "history" ? "history" : "fallback",
-        label: calDayLabel(selected.date) + " at " + calHourLabel(selected.hour)
-      };
-      if (!sug.label) sug.label = calDayLabel(selected.date) + " at " + calHourLabel(selected.hour);
-      scheduleBtn.disabled = true;
-      void scheduleSuggestion(state, sug, statusEl).finally(() => { if (state.bestPopup === popup) scheduleBtn.disabled = false; });
-    });
-
-    void loadWeek(calDateStr(weekStart)).catch(error => {
-      if (state.bestPopup !== popup) return;
-      sub.textContent = "The schedule calendar is unavailable right now. Check your service connection in the Mail Receipts panel.";
-      statusEl.textContent = error?.message || "Could not load the schedule calendar.";
-      statusEl.classList.add("mail-view-best-status-error");
-    });
   }
 
   function makePill(state, kind) {
@@ -2216,11 +1713,6 @@
       barRenderKey: "",
       footerQueued: false,
       prepareTimer: null,
-      bestPopup: null,
-      bestBackdrop: null,
-      bestStatusEl: null,
-      bestOutsideHandler: null,
-      bestKeyHandler: null,
       pendingScheduledAt: null
     };
     wrapper.__mvStats = state.stats;
@@ -2229,19 +1721,6 @@
     const linksPill = makePill(state, "links");
     controlsRow.append(opensPill, linksPill);
 
-    const bestButton = el("button", "mail-view-best-pill");
-    bestButton.type = "button";
-    bestButton.setAttribute("aria-label", "Schedule Send");
-    bestButton.title = "Schedule Send";
-    bestButton.appendChild(svgIcon("calendar", 20));
-    bestButton.addEventListener("click", event => {
-      event.preventDefault();
-      event.stopPropagation();
-      state.lastActiveAt = Date.now();
-      openBestTimePopup(state, bestButton);
-    });
-    state.bestButton = bestButton;
-    controlsRow.appendChild(bestButton);
 
     const bar = el("div", "mail-view-state-bar");
     bar.dataset.state = "manual";
@@ -2344,7 +1823,6 @@
       if (!visible(el)) continue;
       if (el.dataset && el.getAttribute("data-mail-view-draft-key")) continue;
       if (el.closest(".mail-view-compose-ui")) continue;
-      if (el.classList && (el.classList.contains("mail-view-calendar") || el.dataset.mailViewBestTime)) continue;
       let insideOtherDraft = false;
       for (const other of liveStates) {
         if (other !== state && other.root.isConnected && other.root.contains(el)) insideOtherDraft = true;
@@ -2362,7 +1840,6 @@
 
   function disposeComposeState(state) {
     if (!state) return;
-    try { closeBestTimePopup(state); } catch (_) {}
     clearTimeout(state.prepareTimer);
     teardownFitter(state);
     if (state.editor && state.editorInputHandler) {
@@ -2925,7 +2402,14 @@
   window.addEventListener('message', event => {
     if (event.source !== window) return;
     const data = event.data;
-    if (!data || data.type !== '__MAIL_VIEW_GMAIL_SEND_META') return;
+    if (!data) return;
+    if (data.type === '__MAIL_VIEW_GMAIL_SEND_TRACE') {
+      recordDebugMeta('data-mail-view-last-observer-url', data.url || '');
+      recordDebugMeta('data-mail-view-last-observer-ik', data.ik || '');
+      recordDebugMeta('data-mail-view-last-observer-matched', data.matched || '0');
+      return;
+    }
+    if (data.type !== '__MAIL_VIEW_GMAIL_SEND_META') return;
     void applyGmailSendMetadata(data);
   });
 
