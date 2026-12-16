@@ -76,12 +76,17 @@ async function readServiceConfig() {
   if (!config || typeof config.serviceUrl !== "string" || typeof config.apiToken !== "string") {
     return null;
   }
+  let serviceUrl;
   try {
-    normalizeServiceUrl(config.serviceUrl);
+    serviceUrl = normalizeServiceUrl(config.serviceUrl);
   } catch {
     return null;
   }
-  return config;
+  // Return the validated origin, not the raw stored string. A stored
+  // trailing slash would otherwise produce double-slash request paths
+  // (//api/...) that the Worker answers with 404. Storage is left
+  // untouched; this only normalizes the in-memory copy.
+  return { ...config, serviceUrl };
 }
 
 async function hasServicePermission(serviceUrl) {
@@ -424,7 +429,15 @@ async function serviceRequest(path, options = {}, savedConfig = null) {
   if (!config?.serviceUrl || !config.apiToken) throw new Error("Configure your tracking service first.");
   if (!(await hasServicePermission(config.serviceUrl))) throw new Error("Grant this service host permission in the side panel.");
 
-  const url = `${config.serviceUrl}${path}`;
+  // Normalize again for saved-config callers (queued sent-mark snapshots),
+  // so a trailing slash can never produce a double-slash request path.
+  let baseUrl;
+  try {
+    baseUrl = normalizeServiceUrl(config.serviceUrl);
+  } catch (_) {
+    throw new Error("Configure your tracking service first.");
+  }
+  const url = `${baseUrl}${path}`;
   const headers = new Headers(options.headers || {});
   headers.set("Authorization", `Bearer ${config.apiToken}`);
   if (options.body !== undefined) headers.set("Content-Type", "application/json");

@@ -599,8 +599,11 @@ await acheck("configure: success resets retry, restarts socket, syncs locale, re
   assert.equal(calls.seenOpts && calls.seenOpts.method, "GET");
 });
 
-// Context 3: real serviceRequest.
-const requestSrc = between("async function serviceRequest(path, options = {}, savedConfig = null) {", "\nfunction serializeSentQueue(");
+// Context 3: real serviceRequest, plus the real URL helpers it now uses
+// to normalize the base URL before joining the request path.
+const requestSrc =
+  between("function normalizeServiceUrl(value) {", "\nasync function readServiceConfig()") +
+  between("async function serviceRequest(path, options = {}, savedConfig = null) {", "\nfunction serializeSentQueue(");
 const requestSandbox = {
   console,
   JSON,
@@ -738,6 +741,74 @@ await acheck("request: headers carry auth, omit credentials, error redirect, con
   assert.equal(opts.method, "POST");
   await requestSandbox.serviceRequest("/api/settings");
   assert.equal(seen.fetchOpts.headers.get("Content-Type"), null);
+});
+
+await acheck("request: trailing slash in saved config joins to a single-slash path", async () => {
+  const seen = requestHarness({
+    config: { serviceUrl: "https://svc.example/", apiToken: "secret-token" },
+    permission: true,
+    response: { ok: true, status: 200, text: async () => "{}" },
+  });
+  await requestSandbox.serviceRequest("/api/settings");
+  assert.equal(seen.fetchUrl, "https://svc.example/api/settings");
+});
+
+// Context 4: real readServiceConfig over stubbed storage.
+const configSrc =
+  between("function normalizeServiceUrl(value) {", "\nasync function readServiceConfig()") +
+  between("async function readServiceConfig() {", "\nasync function hasServicePermission(");
+const configSandbox = {
+  console,
+  JSON,
+  Math,
+  Number,
+  String,
+  Array,
+  Object,
+  Map,
+  Set,
+  URL,
+  Promise,
+  Error,
+};
+vm.createContext(configSandbox);
+vm.runInContext('const SERVICE_CONFIG_KEY = "serviceConfig";\n' + configSrc, configSandbox);
+
+function configHarness(stored) {
+  const calls = { set: 0 };
+  configSandbox.chrome = {
+    storage: {
+      local: {
+        get: async () => stored,
+        set: async () => { calls.set += 1; },
+      },
+    },
+  };
+  return calls;
+}
+
+await acheck("readconfig: trailing slash stored URL returns normalized origin, storage untouched", async () => {
+  const calls = configHarness({ serviceConfig: { serviceUrl: "https://svc.example/", apiToken: "tok" } });
+  const config = await configSandbox.readServiceConfig();
+  assert.equal(config.serviceUrl, "https://svc.example");
+  assert.equal(config.apiToken, "tok");
+  assert.equal(calls.set, 0);
+});
+
+await acheck("readconfig: uppercase scheme and host normalize to origin", async () => {
+  configHarness({ serviceConfig: { serviceUrl: "HTTPS://SVC.EXAMPLE/", apiToken: "tok" } });
+  const config = await configSandbox.readServiceConfig();
+  assert.equal(config.serviceUrl, "https://svc.example");
+});
+
+await acheck("readconfig: malformed stored URL reads as unconfigured", async () => {
+  configHarness({ serviceConfig: { serviceUrl: "not a url at all", apiToken: "tok" } });
+  assert.equal(await configSandbox.readServiceConfig(), null);
+});
+
+await acheck("readconfig: non-string token reads as unconfigured", async () => {
+  configHarness({ serviceConfig: { serviceUrl: "https://svc.example", apiToken: 42 } });
+  assert.equal(await configSandbox.readServiceConfig(), null);
 });
 
 console.log("\n" + passed + " passed, " + failed + " failed");
