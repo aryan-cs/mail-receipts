@@ -61,6 +61,128 @@
     return String(value || "").replace(/\s+/g, " ").trim().slice(0, limit || 500);
   }
 
+
+  function extractRfcMessageId(text) {
+    const value = String(text || "")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&amp;/gi, '&');
+    const direct = value.match(/message-id[^A-Za-z0-9@<]*<?([^<>\s"']+@[^<>\s"']+)>?/i);
+    const jsonish = value.match(/rfc822msgid["']?\s*[:=]\s*["'](<[^>\r\n]+>)["']/i);
+    const picked = (direct && direct[1]) || (jsonish && jsonish[1]) || "";
+    if (!picked) return null;
+    return /^<[^>\r\n]+>$/.test(picked) ? picked : `<${picked}>`;
+  }
+
+  function extractPermMsgId(text) {
+    const match = String(text || "").match(/\b(msg-[af]:[A-Za-z0-9._:-]+)\b/i);
+    return match ? match[1] : null;
+  }
+
+  function extractGmailIkFromUrl(raw) {
+    const value = String(raw || '');
+    const direct = value.match(/[?&]ik=([a-z0-9]+)/i);
+    if (direct) return direct[1];
+    const token = value.match(/[?&]token=([^&#]+)/i);
+    if (!token) return null;
+    let decoded = token[1];
+    try { decoded = decodeURIComponent(decoded); } catch (_) {}
+    const match = decoded.match(/^\["cftp","([a-z0-9]+)"/i);
+    return match ? match[1] : null;
+  }
+
+  function gmailIkValue() {
+    try {
+      const urls = [window.location.href];
+      if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+        for (const entry of performance.getEntriesByType('resource')) {
+          if (entry && entry.name) urls.push(entry.name);
+        }
+      }
+      if (document && document.querySelectorAll) {
+        for (const el of document.querySelectorAll('a[href], form[action], iframe[src], script[src]')) {
+          const candidate = el.getAttribute && (el.getAttribute('href') || el.getAttribute('action') || el.getAttribute('src'));
+          if (candidate) urls.push(candidate);
+        }
+      }
+      for (const url of urls) {
+        const ik = extractGmailIkFromUrl(url);
+        if (ik) return ik;
+      }
+      const scriptText = Array.from(document.scripts || [])
+        .map(script => script.textContent || '')
+        .join('\n');
+      const fromScript = scriptText.match(/[?&]ik=([a-z0-9]+)/i) ||
+        scriptText.match(/["']ik["']\s*[:=]\s*["']([a-z0-9]+)["']/i);
+      if (fromScript) return fromScript[1];
+      const html = document.documentElement && document.documentElement.innerHTML || '';
+      const fromHtml = html.match(/[?&]ik=([a-z0-9]+)/i) ||
+        html.match(/["']ik["']\s*[:=]\s*["']([a-z0-9]+)["']/i);
+      if (fromHtml) return fromHtml[1];
+    } catch (_) {}
+    return null;
+  }
+
+  async function fetchRfcMessageIdFromPermMsgId(permMsgId, forcedIk) {
+    try {
+      if (!permMsgId) return null;
+      const current = new URL(window.location.href);
+      const ik = forcedIk || gmailIkValue();
+      if (ik) current.searchParams.set('ik', ik);
+      current.searchParams.set('view', 'om');
+      current.searchParams.set('permmsgid', permMsgId);
+      const response = await fetch(current.toString(), { credentials: 'include' });
+      if (!response || !response.ok) return null;
+      return extractRfcMessageId(await response.text());
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function applyGmailSendMetadata(payload) {
+    try {
+      let rfcMessageId = extractRfcMessageId(payload && payload.text) || (payload && payload.rfcMessageId) || null;
+      if (!rfcMessageId) {
+        const permMsgId = extractPermMsgId(payload && payload.text) || (payload && payload.permMsgId) || null;
+        if (permMsgId) rfcMessageId = await fetchRfcMessageIdFromPermMsgId(permMsgId, payload && payload.ik);
+      }
+      if (!rfcMessageId) return;
+      for (const pending of pendingSends) {
+        if (!pending || pending.done || pending.undone || pending.rfcMessageId === rfcMessageId) continue;
+        pending.rfcMessageId = rfcMessageId;
+        try {
+          const result = await messageRuntime(SENT_MESSAGE, {
+            id: pending.id,
+            subject: pending.state?.subjectInput?.value || pending.subject || '',
+            recipients: pending.recipients || [],
+            ...(pending.scheduledAt ? { scheduledAt: pending.scheduledAt } : {}),
+            rfcMessageId
+          });
+          if (result?.ok && result.data?.sentAt) {
+            pending.done = true;
+            pending.state.sentConfirmedAt = result.data.sentAt;
+          }
+        } catch (_) {}
+      }
+    } catch (_) {
+      // Best-effort enrichment only.
+    }
+  }
+
+  function ensureGmailSendObserver() {
+    if (document.getElementById('mail-view-send-observer')) return;
+    const script = document.createElement('script');
+    script.id = 'mail-view-send-observer';
+    script.src = chrome.runtime.getURL('gmail-send-observer.js');
+    (document.documentElement || document.head || document.body).appendChild(script);
+  }
+
+  function pruneAwaitingSchedules() {
+    return;
+  }
+
   function visible(element) {
     if (!(element instanceof Element) || !element.isConnected) return false;
     const style = getComputedStyle(element);
@@ -2748,6 +2870,7 @@ const bar = el("div", "mail-view-state-bar");
     if (!document.hidden) void loadSharedSettings();
   }, 30_000);
 
+  ensureGmailSendObserver();
 
   window.addEventListener("message", async event => {
     if (event.data && event.data.type === "__MAIL_VIEW_GMAIL_SEND_META") {
