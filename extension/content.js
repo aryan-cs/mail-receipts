@@ -1460,6 +1460,20 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 
 
 
+
+  function setRfcDebugStatus(step) {
+    try {
+      const base = String(document.title || '').replace(/^\[mvdbg:[^\]]+\]\s*/, '');
+      if (step) {
+        document.title = `[mvdbg:${step}] ${base}`;
+        if (document.documentElement) document.documentElement.setAttribute('data-mail-view-last-rfc-step', step);
+      } else {
+        document.title = base;
+        if (document.documentElement) document.documentElement.removeAttribute('data-mail-view-last-rfc-step');
+      }
+    } catch (_) {}
+  }
+
   function gmailPathPrefix() {
     const match = String(window.location.pathname || '').match(/^\/mail\/u\/[^\/]+\//i);
     return match ? match[0] : '/mail/u/0/';
@@ -1493,20 +1507,20 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         if (moreButton) break;
       }
       if (!moreButton) moreButton = document.querySelector('[aria-label="More message options"], [data-tooltip*="More message options"]');
-      if (!moreButton) return null;
+      if (!moreButton) { setRfcDebugStatus('no-more-button'); return null; }
       if (typeof moreButton.click === 'function') moreButton.click();
       else moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
       for (let attempt = 0; attempt < 15; attempt += 1) {
         if (attempt) await new Promise(resolve => setTimeout(resolve, 100));
         const htmlAfterMenu = document.documentElement && document.documentElement.innerHTML || '';
         const directUrl = extractGmailOriginalUrl(htmlAfterMenu);
-        if (directUrl) {
+        if (directUrl) { setRfcDebugStatus('menu-direct-url');
           try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
           return directUrl;
         }
         const menuPermMsgId = extractPermMsgId(htmlAfterMenu);
         const menuIk = extractGmailIkFromUrl(htmlAfterMenu) || gmailIkValue();
-        if (menuPermMsgId && menuIk) {
+        if (menuPermMsgId && menuIk) { setRfcDebugStatus('menu-token-url');
           try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
           return `${window.location.origin}${gmailPathPrefix()}?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
         }
@@ -1516,10 +1530,10 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
           const label = ((el.getAttribute && el.getAttribute('aria-label')) || '') + ' ' + ((el.getAttribute && el.getAttribute('data-tooltip')) || '') + ' ' + (el.textContent || '');
           return /show original/i.test(label);
         });
-        if (!showOriginal) continue;
+        if (!showOriginal) { if (attempt === 14) setRfcDebugStatus('no-show-original'); continue; }
         const clickTarget = showOriginal.closest && (showOriginal.closest('button,[role="menuitem"],[jsaction]') || showOriginal) || showOriginal;
         const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
-        if (inlineUrl) return inlineUrl;
+        if (inlineUrl) { setRfcDebugStatus('menu-inline-url'); return inlineUrl; }
         const recipients = record && Array.isArray(record.recipients) ? record.recipients : [];
         void chrome.runtime.sendMessage({
           type: 'SERVICE_BACKFILL_FROM_SHOW_ORIGINAL',
@@ -1529,9 +1543,11 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         }).catch(() => null);
         if (typeof clickTarget.click === 'function') clickTarget.click();
         else clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+        setRfcDebugStatus('bg-show-original-clicked');
         return null;
       }
       try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+      setRfcDebugStatus('menu-timeout');
       return null;
     } catch (_) {
       return null;
@@ -1542,25 +1558,28 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     try {
       const localHtml = (container && container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
       const localRfc = extractRfcMessageId(localHtml);
-      if (localRfc) return localRfc;
+      if (localRfc) { setRfcDebugStatus('local-rfc'); return localRfc; }
       const originalUrl = await showOriginalUrlFromUi(container, record, subject);
       if (originalUrl) {
         const response = await fetch(originalUrl, { credentials: 'include' });
         if (response && response.ok) {
           const fetched = extractRfcMessageId(await response.text());
-          if (fetched) return fetched;
+          if (fetched) { setRfcDebugStatus('fetched-rfc'); return fetched; }
+          setRfcDebugStatus('original-no-rfc');
         }
       }
       const permMsgId = gmailPermMsgIdFor(container);
-      if (!permMsgId) return null;
+      if (!permMsgId) { setRfcDebugStatus('no-permmsgid'); return null; }
       const current = new URL(window.location.href);
       const ik = gmailIkValue();
       if (ik) current.searchParams.set('ik', ik);
       current.searchParams.set('view', 'om');
       current.searchParams.set('permmsgid', permMsgId);
       const response = await fetch(current.toString(), { credentials: 'include' });
-      if (!response || !response.ok) return null;
-      return extractRfcMessageId(await response.text());
+      if (!response || !response.ok) { setRfcDebugStatus(`fetch-${response && response.status ? response.status : 'no-response'}`); return null; }
+      const finalRfc = extractRfcMessageId(await response.text());
+      setRfcDebugStatus(finalRfc ? 'fetch-rfc' : 'fetch-no-rfc');
+      return finalRfc;
     } catch (_) {
       return null;
     }
@@ -1854,7 +1873,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         patched = true;
       } else if (message.sentAt) {
         record.sentAt = message.sentAt;
-        if (message.rfcMessageId) record.rfcMessageId = message.rfcMessageId;
+        if (message.rfcMessageId) { record.rfcMessageId = message.rfcMessageId; setRfcDebugStatus(null); }
         ownMetaByRecord.delete(record);
         patched = true;
       }
