@@ -614,7 +614,7 @@ async function captureShowOriginalUrl(sourceTabId, sourceWindowId) {
       if (tab.windowId !== windowId || tabId === sourceId) return;
       const url = String(tab.pendingUrl || tab.url || '');
       if (!url) return;
-      if (/^https:\/\/mail\.google\.com\/mail\/u\/0\/\?.*\bview=om\b/i.test(url)) {
+      if (/^https:\/\/mail\.google\.com\/mail\/u\/[^\/]+\/\?.*\bview=om\b/i.test(url)) {
         await succeed(tabId, url);
       }
     };

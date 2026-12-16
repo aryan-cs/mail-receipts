@@ -1459,6 +1459,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 
 
 
+
+  function gmailPathPrefix() {
+    const match = String(window.location.pathname || '').match(/^\/mail\/u\/[^\/]+\//i);
+    return match ? match[0] : '/mail/u/0/';
+  }
+
   function extractGmailOriginalUrl(text) {
     const value = String(text || '')
       .replace(/&amp;/gi, '&')
@@ -1466,9 +1472,9 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       .replace(/&#39;/gi, "'")
       .replace(/&lt;/gi, '<')
       .replace(/&gt;/gi, '>');
-    const full = value.match(/https?:\/\/mail\.google\.com\/mail\/u\/0\/\?[^"'\s>]*view=om[^"'\s>]*/i);
+    const full = value.match(/https?:\/\/mail\.google\.com\/mail\/u\/[^\/]+\/\?[^"'\s>]*view=om[^"'\s>]*/i);
     if (full) return full[0];
-    const relative = value.match(/\/mail\/u\/0\/\?[^"'\s>]*view=om[^"'\s>]*/i);
+    const relative = value.match(/\/mail\/u\/[^\/]+\/\?[^"'\s>]*view=om[^"'\s>]*/i);
     if (relative) {
       try { return new URL(relative[0], window.location.origin).toString(); } catch (_) { return relative[0]; }
     }
@@ -1502,7 +1508,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         const menuIk = extractGmailIkFromUrl(htmlAfterMenu) || gmailIkValue();
         if (menuPermMsgId && menuIk) {
           try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
-          return `${window.location.origin}/mail/u/0/?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
+          return `${window.location.origin}${gmailPathPrefix()}?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
         }
         const menuItems = Array.from(document.querySelectorAll('a, button, div, span, [role="menuitem"], [aria-label], [data-tooltip]'));
         const showOriginal = menuItems.find(el => {
