@@ -707,6 +707,18 @@ async function deliverDue(env, onlyId = null) {
       continue;
     }
     if (String(job.kind).startsWith('reminder')) {
+      // A reminder kind disabled after the send marker must not send:
+      // the send-time gate created these jobs under older settings.
+      // The strict === false check keeps the fail-open default when the
+      // settings load produced no value for this kind.
+      const reminderSetting = REMINDER_SETTING[job.kind];
+      if (reminderSetting && settings[reminderSetting] === false) {
+        await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
+          WHERE id = ? AND status = 'processing' AND locked_until = ?`).bind(job.id, lease).run();
+        continue;
+      }
+    }
+    if (String(job.kind).startsWith('reminder')) {
       // A click during processing cancels only pending jobs, so recheck
       // engagement right before sending. Clicks record no first_open_at.
       const engaged = await env.DB.prepare(`SELECT m.first_open_at,
