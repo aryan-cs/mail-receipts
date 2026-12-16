@@ -371,6 +371,30 @@ await acheck("connection status: throwing or rejecting sendMessage does not thro
   await flush();
 });
 
+await acheck("ensureLiveAlarm: creates the one-minute live alarm by name", async () => {
+  const ctx = makeContext();
+  await ctx.sandbox.ensureLiveAlarm();
+  assert.equal(ctx.alarmCreates.length, 1);
+  assert.equal(ctx.alarmCreates[0].name, "mail-view-service-live");
+  assert.equal(ctx.alarmCreates[0].options.periodInMinutes, 1);
+});
+
+await acheck("clearLiveTimers: clears heartbeat and reconnect timers and nulls both handles", async () => {
+  const ctx = makeContext();
+  ctx.sandbox.liveHeartbeat = ctx.sandbox.setInterval(() => {}, 1000);
+  ctx.sandbox.liveReconnectTimer = ctx.sandbox.setTimeout(() => {}, 1000);
+  assert.equal(ctx.intervals.size, 1);
+  assert.equal(ctx.timeouts.size, 1);
+  ctx.sandbox.clearLiveTimers();
+  assert.equal(ctx.intervals.size, 0);
+  assert.equal(ctx.timeouts.size, 0);
+  assert.equal(ctx.sandbox.liveHeartbeat, null);
+  assert.equal(ctx.sandbox.liveReconnectTimer, null);
+  ctx.sandbox.clearLiveTimers();
+  assert.equal(ctx.sandbox.liveHeartbeat, null);
+  assert.equal(ctx.sandbox.liveReconnectTimer, null);
+});
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 if (failures.length) {
   console.log("Failures:");
