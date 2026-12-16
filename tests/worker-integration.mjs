@@ -1,6 +1,9 @@
 // Local Worker integration checks (not a unit test, needs a local server).
-// Run from worker/ after applying local migrations:
-//   npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --command "DELETE FROM settings;"
+// Run from worker/ after applying local migrations. Clear every table, not
+// just settings: the idempotency checks reuse fixed clientRequestId keys and
+// the calendar checks use fixed sent dates, so rows from an earlier run make
+// those checks fail on replayed records and doubled bucket counts.
+//   npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --command "DELETE FROM clicks; DELETE FROM open_events; DELETE FROM notification_jobs; DELETE FROM links; DELETE FROM messages; DELETE FROM settings;"
 //   npx wrangler dev --local --port 8799 --var API_TOKEN:test-token-local --var ALERT_TO:owner@example.com
 // Then, in another shell: node tests/worker-integration.mjs
 // Uses only the fake local token above. Reminder DST, late-open cancellation,
