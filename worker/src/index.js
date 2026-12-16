@@ -867,7 +867,7 @@ export default {
         env.DB.prepare('SELECT * FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC').bind(id).all(),
         env.DB.prepare(`SELECT l.*, (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id) AS click_count,
           (SELECT MAX(c2.clicked_at) FROM clicks c2 WHERE c2.link_id = l.id) AS last_clicked_at
-          FROM links l WHERE l.message_id = ? ORDER BY l.created_at`).bind(id).all(),
+          FROM links l WHERE l.message_id = ? ORDER BY l.rowid`).bind(id).all(),
         env.DB.prepare('SELECT opened_at FROM open_events WHERE message_id = ? ORDER BY opened_at').bind(id).all()
       ]);
       const base = readable(row);
@@ -902,7 +902,7 @@ export default {
       if (!exists) return json({ error: 'Not found' }, 404);
       const linkRows = await env.DB.prepare(`SELECT l.*, (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id) AS click_count,
         (SELECT MAX(c2.clicked_at) FROM clicks c2 WHERE c2.link_id = l.id) AS last_clicked_at
-        FROM links l WHERE l.message_id = ? ORDER BY l.created_at`).bind(id).all();
+        FROM links l WHERE l.message_id = ? ORDER BY l.rowid`).bind(id).all();
       return json({ links: linkRows.results.map(l => ({
         id: l.id, url: l.url, clickCount: Number(l.click_count || 0), lastClickedAt: l.last_clicked_at
       })) });

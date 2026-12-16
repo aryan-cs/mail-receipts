@@ -274,6 +274,13 @@ async function main() {
   const firstClick = dr.json && dr.json.clicks && dr.json.clicks[0];
   check('detail payload excludes ip_hash and user_agent', !!firstClick && !dr.text.includes('ip_hash') && !dr.text.includes('user_agent') && !('ipHash' in firstClick) && !('userAgent' in firstClick), JSON.stringify(firstClick));
 
+  // Detail links keep insertion order for same-timestamp batches.
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Link order', recipients: ['order@example.com'], links: [ORIG1, ORIG2, 'https://example.com/third'] } });
+  const orderMsg = r.json;
+  const od = await detail(orderMsg.id);
+  check('detail links insertion order', !!od && Array.isArray(od.links) && od.links.length === 3 &&
+    od.links[0].url === ORIG1 && od.links[1].url === ORIG2 && od.links[2].url === 'https://example.com/third', JSON.stringify(od && od.links));
+
   // Templates removed
   r = await api('/api/templates');
   check('templates GET 404', r.status === 404, r.status);
