@@ -330,6 +330,21 @@ This section records tested behavior only. Local Worker/D1 integration and headl
 | `MV-11` | Preserved | The read-only TrackMailBox and Mailsuite status adapters in `content.js` are unchanged by this slice and read only what those extensions render on the current page. |
 | `MV-12` | Partial | This slice passed syntax checks, manifest JSON validation, a Worker dry run, local D1 integration, and headless fixtures, with no manifest diff and no `extension/content/` directory. Worker is deployed (live version b5d6c428-c696-413a-98a1-ad6fa0676759, a secret change on top of upload 11e4697a-6344-4587-91fc-6df2e53cd3c6, checked via wrangler deployments list on 2026-12-15; migration 0006 applied remotely before deploy). The unauthenticated /api/settings check still returns 401. Extension reload in the visible browser and signed-in real Gmail verification are still pending: headless copied-profile sign-in was rejected by Google with "This browser or app may not be secure", so the release is not verified on the real account yet. |
 
+### Mailsuite opened-thread checks: static inspection note, 2026-12-15
+
+Scope and limits: this note comes from reading the already-extracted Mailsuite package files on disk (scripts/bundles/gmail.end.bundle.js and styles/style.css). No Mailsuite code was executed, and no runtime trace was available in this thread, so placement details below are observed in the shipped strings and class names, while the exact runtime sequence is inferred.
+
+Observed in the shipped bundle:
+
+- List rows are matched as TR.zA rows carrying an id, and a div.mt-check container holding an svg.mt-svg-icon is inserted for the row. A zero-width variant (mt-checks-c0) hides the marker for some incoming states.
+- Status is chosen by class: mt-status-traced for tracked mail, mt-status-tracking-disabled, mt-status-incoming-with-tracking, mt-status-incoming-without-tracking, mt-status-unknown, a demo-mode class, and mt-status-unified-campaign. A placeholder fake-check element carries data-mt-status and the tooltip "Refresh to check status" before real status arrives.
+- Message identity rides on dataset fields named mt, mtLegacy, and a last-non-draft legacy id, also exposed as the data-mt-legacy-non-draft-message-id attribute that our read-only adapter already reads.
+- In opened conversations, the check container is inserted after the star action group in the message header, with a cloned expand control nearby. Collapsed messages inside a conversation container get the mt-check-collapsed class (extra left margin in CSS), and other headers get mt-check-no-margin.
+
+Inferred, not proven here: status arrives asynchronously after the placeholder, and the collapsed class exists so collapsed and expanded headers can share one insertion path with different spacing.
+
+How Mail View differs by design: our opened-thread check sits directly after the message timestamp and before the star, per the approved screenshots, and is matched from our own service records by recipient, subject, and send time rather than from a vendor message id. The vendor adapters stay read-only.
+
 ## Current Mail View status
 
 The current source contains Worker open/click tracking, desktop open/click notifications, first-open email, unopened reminders, server-backed settings, a side panel, Gmail badges/timeline, compose controls, and Best Time work. Templates are removed. It is **not release-ready**: the matrix above is the current status, and the remaining unchecked gates below still apply. Recipient-safe one-to-one matching, scheduled-route refresh, and pagination beyond 1,000 records are addressed by the Sent status slice; compose footer insertion and flicker repair remain with the Paid Thread in master.
