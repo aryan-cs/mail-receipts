@@ -1392,6 +1392,21 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return token ? token[1] : null;
   }
 
+
+  function extractRfcMessageId(text) {
+    const value = String(text || '')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&amp;/gi, '&');
+    const direct = value.match(/message-id[^A-Za-z0-9@<]*<?([^<>\s"']+@[^<>\s"']+)>?/i);
+    const jsonish = value.match(/rfc822msgid["']?\s*[:=]\s*["'](<[^>\r\n]+>)["']/i);
+    const picked = (direct && direct[1]) || (jsonish && jsonish[1]) || '';
+    if (!picked) return null;
+    return /^<[^>\r\n]+>$/.test(picked) ? picked : `<${picked}>`;
+  }
+
   function extractGmailIkFromUrl(raw) {
     const value = String(raw || '');
     const direct = value.match(/[?&]ik=([a-z0-9]+)/i);
@@ -1436,8 +1451,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return null;
   }
 
+
   async function fetchRfcMessageIdFromGmail(container) {
     try {
+      const localHtml = (container && container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
+      const localRfc = extractRfcMessageId(localHtml);
+      if (localRfc) return localRfc;
       const permMsgId = gmailPermMsgIdFor(container);
       if (!permMsgId) return null;
       const current = new URL(window.location.href);
@@ -1447,14 +1466,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       current.searchParams.set('permmsgid', permMsgId);
       const response = await fetch(current.toString(), { credentials: 'include' });
       if (!response || !response.ok) return null;
-      const text = (await response.text())
-        .replace(/&lt;/gi, '<')
-        .replace(/&gt;/gi, '>')
-        .replace(/&quot;/gi, '"')
-        .replace(/&#39;/gi, "'")
-        .replace(/&amp;/gi, '&');
-      const match = text.match(/^message-id:\s*(<[^>\r\n]+>)/im);
-      return match ? match[1] : null;
+      return extractRfcMessageId(await response.text());
     } catch (_) {
       return null;
     }
