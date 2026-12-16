@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -38,6 +38,9 @@ check('rfc bare bracketed', normalizeRfcMessageId('abc@x.com') === '<abc@x.com>'
 check('rfc spaces rejected', normalizeRfcMessageId('a b@x.com') === null);
 check('rfc angle inside rejected', normalizeRfcMessageId('<a<b>@x.com') === null);
 check('rfc empty rejected', normalizeRfcMessageId('') === null);
+check('default resend from branding', resendFromAddress({}) === 'Gmail Receipts <onboarding@resend.dev>');
+check('custom resend from override kept', resendFromAddress({ RESEND_FROM: 'Custom Name <custom@example.com>' }) === 'Custom Name <custom@example.com>');
+
 // Threaded open email
 const threaded = emailFor({ kind: 'open', subject: 'Hello', recipients: '["bob@example.com"]', first_open_at: '2026-07-15T15:04:00.000Z', opened_at_list: ['2026-07-15T15:04:00.000Z', '2026-07-15T16:10:00.000Z'], rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('threaded subject Re', threaded.subject === 'Re: Hello', threaded.subject);

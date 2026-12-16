@@ -13,7 +13,7 @@ Current free-tier terms: [Workers](https://developers.cloudflare.com/workers/pla
 5. Set the three required secrets with `npx wrangler secret put API_TOKEN`, `npx wrangler secret put RESEND_API_KEY`, and `npx wrangler secret put ALERT_TO`. Use a long random `API_TOKEN`, for example one generated with `openssl rand -hex 32`. `ALERT_TO` is the email address that receives alerts and reminders.
 6. Run `npm run deploy`. Wrangler prints the public `https://...workers.dev` URL. Configure the extension with that URL and the same API token.
 
-By default, mail comes from `Mail Tracker <onboarding@resend.dev>`. Resend permits this test sender only to the email address on your own Resend account. For ongoing delivery, verify a domain in Resend and set `RESEND_FROM` to a sender on that domain with `npx wrangler secret put RESEND_FROM`. Put your own address in `ALERT_TO`. No marketing or promotional footer is added.
+By default, mail comes from `Gmail Receipts <onboarding@resend.dev>`. Resend permits this test sender only to the email address on your own Resend account. For ongoing delivery, verify a domain in Resend and set `RESEND_FROM` to a sender on that domain with `npx wrangler secret put RESEND_FROM`. Put your own address in `ALERT_TO`. No marketing or promotional footer is added.
 
 For local development, create a private `.dev.vars` file with `API_TOKEN`, `RESEND_API_KEY`, and `ALERT_TO`, run `npm run migrate:local`, then `npm run dev`. The file is ignored by Git. Local test emails still use the real Resend API if the key is valid.
 

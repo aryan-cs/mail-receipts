@@ -452,6 +452,10 @@ async function getCalendar(env, offsetMinutes, dateStr){
     byWeekday:a.byWeekdayCount.map((count,weekday)=>({weekday,count})), byHour:a.byHourCount.map((count,hour)=>({hour,count}))};
 }
 
+export function resendFromAddress(env = {}) {
+  return env.RESEND_FROM || 'Gmail Receipts <onboarding@resend.dev>';
+}
+
 function emailFor(job, settings = {}) {
   let recipients = '';
   try { recipients = JSON.parse(job.recipients).join(', '); } catch { recipients = String(job.recipients || ''); }
@@ -537,7 +541,7 @@ async function sendResend(env, job, settings = {}) {
         'content-type': 'application/json',
         'Idempotency-Key': job.id
       },
-      body: JSON.stringify({ from: env.RESEND_FROM || 'Mail Tracker <onboarding@resend.dev>',
+      body: JSON.stringify({ from: resendFromAddress(env),
         to: [env.ALERT_TO], ...message })
     });
   } catch (error) {
