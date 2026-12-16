@@ -264,6 +264,8 @@ async function main() {
   check('javascript link rejected 400', r.status === 400, r.status);
   r = await api('/api/messages', { method: 'POST', body: { subject: 'Cred url', recipients: ['bad@example.com'], links: ['https://user:pass@example.com/x'] } });
   check('credential url rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Oversized', recipients: ['big@example.com'], links: ['https://example.com/' + 'a'.repeat(300000)] } });
+  check('oversized body rejected 400', r.status === 400, r.status);
   r = await api('/api/messages', { method: 'POST', body: { subject: 'Ftp link', recipients: ['bad@example.com'], links: ['ftp://example.com/file'] } });
   check('ftp link rejected 400', r.status === 400, r.status);
   r = await api('/api/messages', { method: 'POST', body: { subject: 'Bounds test', recipients: ['bounds@example.com'] } });

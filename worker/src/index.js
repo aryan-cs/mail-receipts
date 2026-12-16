@@ -155,8 +155,37 @@ async function hashIp(request) {
   } catch { return null; }
 }
 
+// Bounded body read: the largest legitimate payload (50 links at the
+// 2048 char cap plus 100 recipients) stays well under 256 KiB, so anything
+// bigger is rejected instead of being buffered whole. Returns null when
+// the limit is exceeded.
+async function bodyText(request, maxBytes = 262144) {
+  if (!request.body) return '';
+  const reader = request.body.getReader();
+  const chunks = [];
+  let total = 0;
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    total += value.byteLength;
+    if (total > maxBytes) {
+      try { await reader.cancel(); } catch { /* already closed */ }
+      return null;
+    }
+    chunks.push(value);
+  }
+  const merged = new Uint8Array(total);
+  let offset = 0;
+  for (const chunk of chunks) { merged.set(chunk, offset); offset += chunk.byteLength; }
+  return new TextDecoder().decode(merged);
+}
+
 async function bodyJson(request) {
-  try { return await request.json(); } catch { return null; }
+  try {
+    const text = await bodyText(request);
+    if (!text) return null;
+    return JSON.parse(text);
+  } catch { return null; }
 }
 
 async function broadcast(env, event) {
@@ -831,7 +860,8 @@ export default {
     if (request.method === 'POST' && sentMatch) {
       const id = sentMatch[1];
       if (!isId(id)) return json({ error: 'Not found' }, 404);
-      const raw = await request.text();
+      const raw = await bodyText(request);
+      if (raw === null) return json({ error: 'Request body too large' }, 400);
       let body = {};
       if (raw) {
         try { body = JSON.parse(raw); } catch { return json({ error: 'Invalid JSON' }, 400); }
