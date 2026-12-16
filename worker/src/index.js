@@ -441,11 +441,19 @@ function analyticsLocalParts(ms, offset, timeZone){
 function zonedSlotUtcMs(parts, hour, timeZone){
   const targetAsUtc = Date.UTC(parts[0], parts[1] - 1, parts[2], hour, 0, 0);
   let utcMs = targetAsUtc;
-  for (let i = 0; i < 2; i += 1) {
+  const visited = new Set([utcMs]);
+  for (let i = 0; i < 4; i += 1) {
     const local = zonedLocalParts(utcMs, timeZone);
     const offsetMs = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, 0, 0) - utcMs;
     const nextUtcMs = targetAsUtc - offsetMs;
     if (nextUtcMs === utcMs) break;
+    // Spring-forward gap: the target local time does not exist, so the
+    // guesses oscillate between the times just before and after the gap.
+    // Settling on the earlier guess would suggest a slot an hour early
+    // (and duplicate the previous hour), so take the first valid time
+    // after the gap instead.
+    if (visited.has(nextUtcMs)) return Math.max(nextUtcMs, utcMs);
+    visited.add(nextUtcMs);
     utcMs = nextUtcMs;
   }
   return utcMs;
@@ -461,6 +469,10 @@ async function resolveAnalyticsTimeZone(env, tzParam){
 function mondayOf(dateStr){
   const d=new Date(dateStr+'T12:00:00Z');
   if(!Number.isFinite(d.getTime())) return null;
+  // Reject impossible dates such as 2026-02-30, which Date parsing would
+  // silently roll into the next month instead of reporting invalid.
+  const [y, m, dd] = String(dateStr).split('-').map(Number);
+  if (d.getUTCFullYear() !== y || d.getUTCMonth() + 1 !== m || d.getUTCDate() !== dd) return null;
   const shift=(d.getUTCDay()+6)%7;
   d.setUTCDate(d.getUTCDate()-shift);
   return bestTimeDateString(d.getUTCFullYear(), d.getUTCMonth()+1, d.getUTCDate());

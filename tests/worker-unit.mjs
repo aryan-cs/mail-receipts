@@ -146,6 +146,34 @@ try {
   Date.now = realDateNow;
 }
 
+// Spring-forward gap: on 2026-03-08 America/New_York jumps from 1:59 AM
+// EST straight to 3:00 AM EDT, so a 2:00 AM slot does not exist that day.
+// The slot instant must settle on the first valid time after the gap
+// (3:00 AM EDT, 07:00Z), not oscillate back to 1:00 AM EST (06:00Z). At
+// 06:15Z (1:15 AM EST) the old math treated the slot as already past and
+// pushed the suggestion a week out; the fixed math still offers Mar 8.
+const sunday2amOpens = Array.from({ length: 25 }, (_, i) => ({ opened_at: `${['2026-01-04', '2026-01-11', '2026-01-18', '2026-01-25', '2026-02-01', '2026-02-08', '2026-02-15', '2026-02-22', '2026-03-01'][i % 9]}T07:00:00.000Z` }));
+try {
+  Date.now = () => Date.parse('2026-03-08T06:15:00.000Z');
+  const gapBest = await getBestTime(calEnv(sunday2amOpens, []), 0, 'America/New_York');
+  check('best-time spring-forward gap slot stays today', gapBest.source === 'history' && gapBest.suggestions[0] && gapBest.suggestions[0].date === '2026-03-08' && gapBest.suggestions[0].weekday === 0 && gapBest.suggestions[0].hour === 2 && gapBest.suggestions[0].opens === 25, JSON.stringify(gapBest.suggestions[0]));
+  const gapCal = await getCalendar(calEnv(sunday2amOpens, []), 0, '2026-03-08', 'America/New_York');
+  check('calendar spring-forward gap slot not past', gapCal.source === 'history' && gapCal.suggestions[0] && gapCal.suggestions[0].date === '2026-03-08' && gapCal.suggestions[0].hour === 2 && gapCal.suggestions[0].source === 'history', JSON.stringify(gapCal.suggestions[0]));
+} finally {
+  Date.now = realDateNow;
+}
+
+// An impossible calendar date such as 2026-02-30 must fall back to the
+// current week. Date parsing alone rolls it into March, so the week start
+// is validated by round-tripping the year, month, and day components.
+try {
+  Date.now = () => Date.parse('2026-01-05T13:00:00.000Z');
+  const badDateCal = await getCalendar(calEnv([], []), 0, '2026-02-30', 'America/New_York');
+  check('calendar impossible date falls back to current week', badDateCal.weekStart === '2026-01-05', badDateCal.weekStart);
+} finally {
+  Date.now = realDateNow;
+}
+
 // Token comparison: exact matches pass, everything else fails closed.
 check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
 check('token different same length', tokenEquals('test-token-locam', 'test-token-local') === false);
