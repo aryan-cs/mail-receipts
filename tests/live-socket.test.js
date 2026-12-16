@@ -395,6 +395,55 @@ await acheck("clearLiveTimers: clears heartbeat and reconnect timers and nulls b
   assert.equal(ctx.sandbox.liveReconnectTimer, null);
 });
 
+await acheck("closeCurrentLiveSocket: open socket closes with config-changed reason and state clears", async () => {
+  const ctx = makeContext();
+  const socket = new ctx.FakeWebSocket("wss://svc.example/api/live");
+  socket.readyState = ctx.FakeWebSocket.OPEN;
+  ctx.sandbox.liveSocket = socket;
+  ctx.sandbox.liveSocketConfigKey = "some-key";
+  ctx.sandbox.liveConnected = true;
+  ctx.sandbox.liveHeartbeat = ctx.sandbox.setInterval(() => {}, 1000);
+  ctx.sandbox.liveReconnectTimer = ctx.sandbox.setTimeout(() => {}, 1000);
+  ctx.sandbox.closeCurrentLiveSocket();
+  assert.deepEqual(socket.closeCalls, [[1000, "Service configuration changed"]]);
+  assert.equal(ctx.sandbox.liveSocket, null);
+  assert.equal(ctx.sandbox.liveSocketConfigKey, "");
+  assert.equal(ctx.sandbox.liveHeartbeat, null);
+  assert.equal(ctx.sandbox.liveReconnectTimer, null);
+  assert.equal(ctx.intervals.size, 0);
+  assert.equal(ctx.timeouts.size, 0);
+  assert.equal(ctx.sandbox.liveConnected, false);
+  const status = ctx.messages.filter((m) => m.type === "SERVICE_CONNECTION_STATUS");
+  assert.equal(status.length, 1);
+  assert.equal(status[0].connected, false);
+});
+
+await acheck("closeCurrentLiveSocket: closed socket is not closed again but state still clears", async () => {
+  const ctx = makeContext();
+  const socket = new ctx.FakeWebSocket("wss://svc.example/api/live");
+  socket.readyState = ctx.FakeWebSocket.CLOSED;
+  ctx.sandbox.liveSocket = socket;
+  ctx.sandbox.liveSocketConfigKey = "some-key";
+  ctx.sandbox.liveConnected = true;
+  ctx.sandbox.closeCurrentLiveSocket();
+  assert.equal(socket.closeCalls.length, 0);
+  assert.equal(ctx.sandbox.liveSocket, null);
+  assert.equal(ctx.sandbox.liveSocketConfigKey, "");
+  assert.equal(ctx.sandbox.liveConnected, false);
+});
+
+await acheck("closeCurrentLiveSocket: throwing socket close is swallowed and state still clears", async () => {
+  const ctx = makeContext();
+  const socket = new ctx.FakeWebSocket("wss://svc.example/api/live");
+  socket.readyState = ctx.FakeWebSocket.CONNECTING;
+  socket.close = () => { throw new Error("close failed"); };
+  ctx.sandbox.liveSocket = socket;
+  ctx.sandbox.liveSocketConfigKey = "some-key";
+  ctx.sandbox.closeCurrentLiveSocket();
+  assert.equal(ctx.sandbox.liveSocket, null);
+  assert.equal(ctx.sandbox.liveSocketConfigKey, "");
+});
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 if (failures.length) {
   console.log("Failures:");
