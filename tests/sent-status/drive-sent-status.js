@@ -427,6 +427,56 @@ async function newPage(browser, scheme) {
       await ctx.close();
     }
     {
+      const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('stability: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-sent-status.html') + '#sent');
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
+      await page.waitForTimeout(400);
+      await page.evaluate(() => {
+        const badges = Array.from(document.querySelectorAll('.mail-view-own-badge'));
+        window.__mvStableBadges = badges;
+        window.__mvBadgeParents = badges.map(b => b.parentNode);
+        window.__mvBadgePrev = badges.map(b => b.previousSibling);
+        window.__mvRemovedBadges = 0;
+        const obs = new MutationObserver((muts) => {
+          for (const m of muts) for (const n of m.removedNodes) {
+            if (n && n.nodeType === 1) {
+              if (n.classList && n.classList.contains('mail-view-own-badge')) window.__mvRemovedBadges += 1;
+              const inner = n.querySelector ? n.querySelector('.mail-view-own-badge') : null;
+              if (inner) window.__mvRemovedBadges += 1;
+            }
+          }
+        });
+        obs.observe(document.body, {childList: true, subtree: true});
+        window.__mvStableObs = obs;
+        let tick = 0;
+        window.__mvChurnTimer = setInterval(() => {
+          tick += 1;
+          document.querySelectorAll('tr.zA').forEach((row, i) => {
+            const date = row.querySelector('.xW span');
+            if (date) date.style.display = (tick + i) % 2 ? 'none' : '';
+          });
+          if (tick % 2 === 0) window.dispatchEvent(new Event('resize'));
+        }, 200);
+      });
+      await page.screenshot({path: path.join(OUT, 'stability-start.png'), fullPage: true});
+      await page.waitForTimeout(1600);
+      await page.screenshot({path: path.join(OUT, 'stability-mid.png'), fullPage: true});
+      await page.waitForTimeout(1700);
+      await page.screenshot({path: path.join(OUT, 'stability-end.png'), fullPage: true});
+      const stability = await page.evaluate(() => {
+        clearInterval(window.__mvChurnTimer);
+        if (window.__mvStableObs) window.__mvStableObs.disconnect();
+        const badges = Array.from(document.querySelectorAll('.mail-view-own-badge'));
+        const sameNodes = badges.length === window.__mvStableBadges.length && badges.every((b, i) => b === window.__mvStableBadges[i] && b.parentNode === window.__mvBadgeParents[i] && b.previousSibling === window.__mvBadgePrev[i]);
+        return {count: badges.length, sameNodes, removed: window.__mvRemovedBadges, checks: badges.map(b => b.dataset.checks).join(',')};
+      });
+      check('badges keep node identity through 3s of DOM churn', stability.count === 14 && stability.sameNodes && stability.removed === 0, JSON.stringify(stability));
+      check('checks sequence unchanged after 3s churn', stability.checks === 'double-green,double-green,question,single-gray,double-gray,question,question,double-green,question,double-green,single-gray,question,single-gray,double-gray', stability.checks);
+      await ctx.close();
+    }
+    {
       const {ctx, page} = await newPage(browser, 'dark');
       page.on('pageerror', e => errors.push('surface-mismatch: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-sent-status.html') + '#sent');
