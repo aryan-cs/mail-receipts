@@ -195,6 +195,20 @@ async function main() {
   console.log('REM_ID ' + rem.id);
   console.log('REM_SENT ' + r.json.sentAt);
 
+  // Per-kind reminder gating: with only reminder48 disabled at send time,
+  // the sent marker must insert reminder24 and reminder72 jobs but no
+  // reminder48 job. Job rows are read back from local D1 by the driver
+  // using the printed id, same pattern as the DST readbacks below.
+  r = await api('/api/settings', { method: 'PUT', body: { reminder48Enabled: false } });
+  check('reminder48 disabled before send', r.status === 200 && r.json.settings.reminder48Enabled === false, JSON.stringify(r.json && r.json.settings));
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Per-kind reminder', recipients: ['perkind@example.com'] } });
+  const perkind = r.json;
+  r = await api('/api/messages/' + perkind.id + '/sent', { method: 'POST', body: { scheduledAt: pastSent } });
+  check('per-kind message sent', r.status === 200 && !!r.json.sentAt, JSON.stringify(r.json));
+  r = await api('/api/settings', { method: 'PUT', body: { reminder48Enabled: true } });
+  check('reminder48 restored after send', r.status === 200 && r.json.settings.reminder48Enabled === true, JSON.stringify(r.json && r.json.settings));
+  console.log('PERKIND_ID ' + perkind.id);
+
   // Self-addressed suppression vs control
   r = await api('/api/messages', { method: 'POST', body: { subject: 'Self test', recipients: ['owner@example.com'] } });
   const selfMsg = r.json;
