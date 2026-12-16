@@ -368,8 +368,23 @@ class DeliveryError extends Error {
   }
 }
 
+async function resendIdempotencyKey(job, message) {
+  const payload = JSON.stringify({
+    id: job.id,
+    kind: job.kind,
+    subject: message.subject || '',
+    text: message.text || '',
+    headers: message.headers || null
+  });
+  const bytes = new TextEncoder().encode(payload);
+  const digest = await crypto.subtle.digest('SHA-256', bytes);
+  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+  return `${job.id}:${hex.slice(0, 24)}`;
+}
+
 async function sendResend(env, job, settings = {}) {
   const message = emailFor(job, settings);
+  const idempotencyKey = await resendIdempotencyKey(job, message);
   let response;
   try {
     response = await fetch('https://api.resend.com/emails', {
@@ -377,7 +392,7 @@ async function sendResend(env, job, settings = {}) {
       headers: {
         'authorization': `Bearer ${env.RESEND_API_KEY}`,
         'content-type': 'application/json',
-        'Idempotency-Key': job.id
+        'Idempotency-Key': idempotencyKey
       },
       body: JSON.stringify({ from: resendFromAddress(env),
         to: [env.ALERT_TO], ...message })
