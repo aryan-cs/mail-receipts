@@ -296,6 +296,13 @@
       if (!isVisible(row)) continue;
       if (!row.querySelector(".mail-view-own-cell")) return true;
     }
+    try {
+      for (const container of ownThreadContainers(main)) {
+        const timeEl = container.querySelector("span.g3");
+        const host = timeEl ? timeEl.parentNode : null;
+        if (host && !host.querySelector(":scope > .mail-view-own-thread-badge")) return true;
+      }
+    } catch (_) {}
     return false;
   }
 
@@ -365,16 +372,17 @@
 .mail-view-own-badge[data-state="tracked"]:hover,.mail-view-own-badge[data-state="opened"]:hover,.mail-view-own-badge[data-state="clicked"]:hover,.mail-view-own-badge[data-state="unopened"]:hover{background:var(--mv-surface)}
 .mail-view-own-check{width:20px;height:20px;flex:0 0 auto;fill:currentColor;display:block}
 .mail-view-own-cell .mail-view-own-badge .mail-view-own-check{width:18px!important;height:18px!important}
-.mail-view-own-cell .mail-view-own-badge[data-checks="mixed"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
+.mail-view-own-cell .mail-view-own-badge[data-checks="single-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
 tr:hover .mail-view-own-badge[data-state="untracked"],tr:hover .mail-view-own-badge[data-state="tracked"],tr:hover .mail-view-own-badge[data-state="unopened"]{color:var(--mv-on)}
 tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
-tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted{fill:var(--mv-on)}
+tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .mail-view-own-badge[data-state="tracked"] .mv-check-muted{fill:var(--mv-on)}
 .mail-view-own-badge{transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-check .mv-check-muted,.mail-view-own-check .mv-check-current{transition:fill 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-check .mv-check-green{fill:var(--mv-green)}
 .mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
 .mail-view-own-visually-hidden{display:none}
+.mail-view-own-thread-badge{width:28px;height:28px;min-width:28px;margin:0 2px 0 6px;vertical-align:middle}.mail-view-own-thread-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:6px}
 .mail-view-own-stats-badge .mail-view-own-check{width:20px;height:20px}
 .mail-view-own-cell{white-space:nowrap;padding:0 2px;vertical-align:middle;line-height:0}
@@ -427,6 +435,21 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       .trim();
   }
 
+  // Gmail list rows render a blank subject as "(no subject)", sometimes
+  // followed by the snippet ("(no subject) - test 2"). A record stores the
+  // blank subject as "". Only the row side gets this prefix handling, so a
+  // genuine subject that merely starts with that phrase fails closed to
+  // untracked instead of borrowing a blank-subject record.
+  function rowSubjectNeedle(value) {
+    const text = String(value || "").trim();
+    if (/^\(no subject\)($|[\s\-\u2013\u2014:])/i.test(text)) return "";
+    return normalizeOwnSubject(text);
+  }
+
+  function escapeRegExp(value) {
+    return String(value).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  }
+
   function ownEmailTokens(value) {
     return new Set(String(value || "").toLowerCase().match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/g) || []);
   }
@@ -441,7 +464,8 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     if (!meta) {
       meta = {
         subject: normalizeOwnSubject(record.subject),
-        sentMs: record.sentAt ? Date.parse(record.sentAt) : NaN
+        sentMs: record.sentAt ? Date.parse(record.sentAt) : NaN,
+        createdMs: record.createdAt ? Date.parse(record.createdAt) : NaN
       };
       ownMetaByRecord.set(record, meta);
     }
@@ -483,47 +507,112 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   // Closest date pairs are assigned first; a row whose best candidates
   // tie on score and distance stays untracked.
   function assignOwnRecords(rowList, kind, nowMs) {
+    const descriptors = rowList.map(row => ({
+      key: row,
+      subject: visibleText(row, [".bog", "[data-subject]"]) || "",
+      recipient: rowRecipient(row) || "",
+      dateText: getDateText(row)
+    }));
+    return assignFromDescriptors(descriptors, kind, nowMs);
+  }
+
+  function assignFromDescriptors(descriptors, kind, nowMs) {
     const assigned = new Map();
     const perRow = [];
-    for (const row of rowList) {
-      const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
-      const recipient = rowRecipient(row) || "";
-      const needle = normalizeOwnSubject(subject);
+    const FIVE_MIN = 5 * 60 * 1000;
+    for (const descriptor of descriptors) {
+      const needle = rowSubjectNeedle(descriptor.subject);
       const blank = !needle;
-      const tokens = ownEmailTokens(recipient);
-      const recipientText = recipient.toLowerCase();
-      const info = {row, blank, candidates: [], blocked: false};
+      const tokens = ownEmailTokens(descriptor.recipient);
+      const recipientText = String(descriptor.recipient || "").toLowerCase();
+      const info = {key: descriptor.key, blank, candidates: [], blocked: false};
       perRow.push(info);
       if (!tokens.size && !recipientText.trim()) continue;
-      const rowDateMs = parseOwnRowDate(getDateText(row), nowMs);
+      const rowDateMs = parseOwnRowDate(descriptor.dateText, nowMs);
       for (const record of ownRows) {
         if (!record || typeof record !== "object") continue;
         const meta = ownRecordMeta(record);
         if (meta.subject !== needle) continue;
         const sentMs = meta.sentMs;
-        if (kind === "sent" && !(Number.isFinite(sentMs) && sentMs <= nowMs)) continue;
-        if (kind === "scheduled" && !(Number.isFinite(sentMs) && sentMs > nowMs)) continue;
+        const createdMs = meta.createdMs;
+        const pending = !Number.isFinite(sentMs);
+        const effectiveMs = pending ? createdMs : sentMs;
+        if (kind === "sent") {
+          if (pending) {
+            // A prepared but unsent record can only claim a Sent row when
+            // it was created just before that row was sent. This shows the
+            // double-gray tracked state in the brief window before the
+            // sent confirmation lands, without letting an abandoned draft
+            // prepared after the fact claim an older row.
+            if (!Number.isFinite(createdMs) || createdMs > nowMs + FIVE_MIN) continue;
+            if (!Number.isFinite(rowDateMs)) continue;
+            if (createdMs > rowDateMs + FIVE_MIN) continue;
+            if (rowDateMs - createdMs > 6 * 60 * 60 * 1000) continue;
+          } else if (sentMs > nowMs) continue;
+        }
+        if (kind === "scheduled") {
+          if (pending) {
+            if (!Number.isFinite(createdMs) || createdMs > nowMs + FIVE_MIN) continue;
+          } else if (sentMs <= nowMs) continue;
+        }
         let score = 0;
+        let nameOnly = false;
         const recipients = Array.isArray(record.recipients) ? record.recipients : [];
         for (const item of recipients) {
           if (typeof item !== "string" || !item.trim()) continue;
-          const itemTokens = ownEmailTokens(item);
-          if (tokens.size && [...itemTokens].some(token => tokens.has(token))) score = Math.max(score, 3);
-          else if (recipientText && recipientText.includes(item.trim().toLowerCase())) score = Math.max(score, 2);
+          const itemText = item.trim().toLowerCase();
+          const itemTokens = ownEmailTokens(itemText);
+          if (tokens.size && [...itemTokens].some(token => tokens.has(token))) { score = Math.max(score, 3); nameOnly = false; }
+          else if (recipientText && recipientText.includes(itemText)) score = Math.max(score, 2);
+        }
+        // Display-name fallback: Gmail sometimes shows only a name such as
+        // "Aryan" with no usable email token. When the row has no email
+        // tokens at all, a bare record address whose local part appears as
+        // a whole word in the row text earns score 2. Email-token evidence
+        // (score 3) still wins whenever it exists.
+        if (!score && !tokens.size && recipientText) {
+          for (const item of recipients) {
+            if (typeof item !== "string") continue;
+            const itemText = item.trim().toLowerCase();
+            if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(itemText)) continue;
+            const localpart = itemText.split("@")[0];
+            // Gmail often shows only a first name such as "Aryan" for
+            // aryan.cs.app@gmail.com, so whole-word segments of the local
+            // part count too. The blank-subject date window and the
+            // one-to-one closest-pair assignment still gate this match.
+            const candidates = [localpart, ...localpart.split(/[._%+-]+/)];
+            let matchedName = false;
+            for (const candidate of candidates) {
+              if (!candidate || candidate.length < 3) continue;
+              const pattern = new RegExp("(^|[^a-z0-9._%+-])" + escapeRegExp(candidate) + "([^a-z0-9._%+-]|$)");
+              if (pattern.test(recipientText)) { matchedName = true; break; }
+            }
+            if (matchedName) { score = 2; nameOnly = true; break; }
+          }
         }
         // Subject alone never matches. Recipient evidence is required.
         if (!score) continue;
-        if (blank && score < 3) continue;
-        const distance = Number.isFinite(rowDateMs) && Number.isFinite(sentMs)
-          ? Math.abs(sentMs - rowDateMs)
-          : Infinity;
-        // Blank subjects match only on an exact recipient plus a row
-        // date that lines up with the send, within two days.
-        if (blank && distance > 2 * 24 * 60 * 60 * 1000) continue;
+        // Blank subjects need exact email evidence, or the gated name-only
+        // fallback above (which still requires the date window below).
+        if (blank && score < 3 && !nameOnly) continue;
+        let distance;
+        if (kind === "scheduled" && pending) {
+          distance = Number.isFinite(rowDateMs) && Number.isFinite(effectiveMs) ? Math.abs(effectiveMs - rowDateMs) : 0;
+        } else {
+          distance = Number.isFinite(rowDateMs) && Number.isFinite(effectiveMs)
+            ? Math.abs(effectiveMs - rowDateMs)
+            : Infinity;
+        }
+        // Blank subjects match only on strong recipient evidence plus a
+        // row date that lines up with the send, within two days. Scheduled
+        // pending records are exempt from the window only because Gmail
+        // labels those rows with the future schedule date, not the
+        // preparation time; they still need recipient evidence above.
+        if (blank && !(kind === "scheduled" && pending) && distance > 2 * 24 * 60 * 60 * 1000) continue;
         // A record sent more than a week from the row date is a different
         // message that happens to share the subject and recipient.
-        if (!blank && Number.isFinite(distance) && distance > 7 * 24 * 60 * 60 * 1000) continue;
-        info.candidates.push({record, score, distance, stamp: Number.isFinite(sentMs) ? sentMs : 0});
+        if (!blank && !(kind === "scheduled" && pending) && Number.isFinite(distance) && distance > 7 * 24 * 60 * 60 * 1000) continue;
+        info.candidates.push({record, score, distance, stamp: Number.isFinite(effectiveMs) ? effectiveMs : 0});
       }
       info.candidates.sort((a, b) => (b.score - a.score) || (a.distance - b.distance) || (b.stamp - a.stamp));
       // Ambiguous when the two best candidates tie on score and date
@@ -540,28 +629,25 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     const pairs = [];
     for (const info of perRow) {
       if (info.blocked) continue;
-      for (const candidate of info.candidates) pairs.push({row: info.row, ...candidate});
+      for (const candidate of info.candidates) pairs.push({key: info.key, ...candidate});
     }
     pairs.sort((a, b) => (b.score - a.score) || (a.distance - b.distance) || (b.stamp - a.stamp));
     const usedRecords = new Set();
     for (const pair of pairs) {
-      if (assigned.has(pair.row) || usedRecords.has(pair.record)) continue;
-      assigned.set(pair.row, pair.record);
+      if (assigned.has(pair.key) || usedRecords.has(pair.record)) continue;
+      assigned.set(pair.key, pair.record);
       usedRecords.add(pair.record);
     }
     return assigned;
   }
 
-  // Material Symbols glyphs, inlined so Gmail rows stay crisp. The checks use
-  // the official Material Symbols Outlined done_all glyph (960 grid). Its path
-  // splits into the back check plus the front check's two arms, so each check
-  // can be colored on its own: single green when sent but unopened, double
-  // green once opened or clicked.
+  // Material Symbols glyphs, inlined so Gmail rows stay crisp: the full
+  // done_all glyph (960 grid) in gray while tracked but not sent yet and in
+  // green once opened or clicked, plus one muted Material check (24 grid)
+  // once sent but unopened, so all three states read at the same size.
   const DONE_ALL_FULL_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
-  const DONE_ALL_BACK_PATH = "M494-240 268-466l56-57 170 170 368-368 56 57-424 424Z";
-  const DONE_ALL_FRONT_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56ZM494-466 437-522 635-720 692-664Z";
+  const SINGLE_CHECK_PATH = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z";
   const QUESTION_MARK_PATH = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
-  const SCHEDULE_PATH = "M15.3 16.7L16.7 15.3L13 11.6V7H11V12.4ZM12 22Q9.93 22 8.1 21.21Q6.28 20.43 4.92 19.07Q3.58 17.73 2.79 15.9Q2 14.07 2 12Q2 9.93 2.79 8.1Q3.58 6.28 4.92 4.92Q6.28 3.58 8.1 2.79Q9.93 2 12 2Q14.07 2 15.9 2.79Q17.73 3.58 19.07 4.92Q20.43 6.28 21.21 8.1Q22 9.93 22 12Q22 14.07 21.21 15.9Q20.43 17.73 19.07 19.07Q17.73 20.43 15.9 21.21Q14.07 22 12 22ZM12 20Q15.32 20 17.66 17.66Q20 15.32 20 12Q20 8.68 17.66 6.34Q15.32 4 12 4Q8.68 4 6.34 6.34Q4 8.68 4 12Q4 15.32 6.34 17.66Q8.68 20 12 20Z";
 
   function ownCheckSvg(checks, state) {
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
@@ -578,13 +664,16 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     };
     if (checks === "question" || state === "untracked") {
       addPath(QUESTION_MARK_PATH, "mv-check-current", "translate(12 12) scale(0.82) translate(-12 -12)");
-    } else if (checks === "schedule" || state === "tracked") {
-      addPath(SCHEDULE_PATH, "mv-check-current", "translate(12 12) scale(0.82) translate(-12 -12)");
-    } else if (state === "unopened") {
-      // Sent but not opened yet: front check green, back check grey behind it.
+    } else if (checks === "double-gray") {
+      // Tracked but not sent yet (prepared draft or future scheduled send):
+      // the full done_all glyph in gray.
       svg.setAttribute("viewBox", "0 -960 960 960");
-      addPath(DONE_ALL_BACK_PATH, "mv-check-muted");
-      addPath(DONE_ALL_FRONT_PATH, "mv-check-green");
+      addPath(DONE_ALL_FULL_PATH, "mv-check-muted");
+    } else if (checks === "single-gray" || state === "unopened") {
+      // Sent but not opened yet: one full-size muted check. Using only the
+      // front sub-path of done_all would shrink it to a tiny tick at row size.
+      svg.setAttribute("viewBox", "0 0 24 24");
+      addPath(SINGLE_CHECK_PATH, "mv-check-muted");
     } else {
       // Opened or clicked: the full done_all glyph in green.
       svg.setAttribute("viewBox", "0 -960 960 960");
@@ -594,15 +683,16 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   }
 
   function ownBadgeFor(record) {
+    if (!record || typeof record !== "object") return {state: "untracked", label: "Untracked", checks: "question"};
     const opens = Number(record.openCount);
     const clicks = Number(record.clickCount);
     if (Number.isFinite(clicks) && clicks > 0) return {state: "clicked", label: `Clicked ${clicks}x`, checks: "double-green"};
     if ((Number.isFinite(opens) && opens > 0) || record.firstOpenAt || record.lastOpenAt) {
       return {state: "opened", label: `Opened ${Number.isFinite(opens) && opens > 0 ? opens : 1}x`, checks: "double-green"};
     }
-    if (!record.sentAt) return {state: "untracked", label: "Untracked", checks: "question"};
-    if (Date.parse(record.sentAt) > Date.now()) return {state: "tracked", label: "Tracked", checks: "schedule"};
-    return {state: "unopened", label: "Unopened", checks: "mixed"};
+    if (!record.sentAt) return {state: "tracked", label: "Tracked", checks: "double-gray"};
+    if (Date.parse(record.sentAt) > Date.now()) return {state: "tracked", label: "Tracked", checks: "double-gray"};
+    return {state: "unopened", label: "Unopened", checks: "single-gray"};
   }
 
   async function refreshOwnRows() {
@@ -634,7 +724,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     if (!value) return "";
     const date = new Date(value);
     if (!Number.isFinite(date.getTime())) return "";
-    return date.toLocaleString([], {month: "short", day: "numeric", hour: "numeric", minute: "2-digit"});
+    return date.toLocaleString([], {month: "short", day: "numeric", year: "numeric", hour: "numeric", minute: "2-digit", timeZoneName: "short"});
   }
 
   function ownTimelineLabel(entry) {
@@ -772,6 +862,114 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     badge.style.setProperty("--mv-row-icon-opacity", paint.opacity);
   }
 
+  function ownThreadContainers(main) {
+    const out = [];
+    for (const timeEl of main.querySelectorAll("span.g3")) {
+      if (!isVisible(timeEl)) continue;
+      let container = timeEl;
+      let found = null;
+      for (let depth = 0; depth < 8 && container; depth++) {
+        const times = container.querySelectorAll ? container.querySelectorAll("span.g3") : [];
+        if (times.length === 1 && container.querySelector("span.gD")) { found = container; break; }
+        container = container.parentElement;
+      }
+      if (!found || out.includes(found)) continue;
+      const recipText = Array.from(found.querySelectorAll(".g2, .yW")).map(el => el.textContent || "").join(" ");
+      if (/^\s*to me\b/i.test(recipText)) continue;
+      out.push(found);
+    }
+    return out;
+  }
+
+  function renderOwnThreadBadges(kind) {
+    try {
+      const main = document.querySelector('[role="main"]');
+      if (!main) return;
+      const containers = ownThreadContainers(main);
+      if (!containers.length) return;
+      const threadSubject = (document.querySelector("h2")?.textContent || "").trim() || (main.querySelector("[data-subject]")?.textContent || "").trim();
+      const nowMs = Date.now();
+      const descriptors = containers.map(container => {
+        const timeEl = container.querySelector("span.g3");
+        const dateText = timeEl ? ((timeEl.getAttribute("title") || "").trim() || (timeEl.textContent || "")) : "";
+        const recipientParts = [];
+        const seenAttr = new Set();
+        for (const el of container.querySelectorAll("[email]")) {
+          if (el.classList.contains("gD")) continue;
+          const val = (el.getAttribute("email") || "").trim();
+          if (val && !seenAttr.has(val.toLowerCase())) { seenAttr.add(val.toLowerCase()); recipientParts.push(val); }
+        }
+        const textParts = [];
+        for (const el of container.querySelectorAll(".g2, .yW")) {
+          const txt = (el.textContent || "").trim();
+          if (txt) textParts.push(txt);
+        }
+        return {key: container, subject: threadSubject, recipient: (recipientParts.join(" ") + " " + textParts.join(" ")).trim(), dateText};
+      });
+      const assigned = assignFromDescriptors(descriptors, kind, nowMs);
+      descriptors.forEach((descriptor, index) => {
+        const record = assigned.get(descriptor.key) || null;
+        let badgeInfo;
+        if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
+        else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
+        else badgeInfo = ownBadgeFor(record);
+        const signature = "thread|" + kind + "|" + (record ? record.id : "none") + "|" + badgeInfo.state + "|" + badgeInfo.label + "|" + (badgeInfo.checks || "double");
+        const timeEl = descriptor.key.querySelector("span.g3");
+        if (!timeEl || !timeEl.parentNode) return;
+        const host = timeEl.parentNode;
+        const existing = host.querySelector(":scope > .mail-view-own-thread-badge");
+        if (existing && existing.dataset.mailViewSignature === signature) {
+          if (existing.previousSibling !== timeEl) timeEl.after(existing);
+          return;
+        }
+        if (existing && existing.tagName === (record ? "BUTTON" : "SPAN")) {
+          updateOwnBadgeEl(existing, badgeInfo, record, threadSubject, signature, true);
+          if (existing.previousSibling !== timeEl) timeEl.after(existing);
+          return;
+        }
+        const badgeEl = makeOwnBadgeEl(badgeInfo, record, threadSubject, signature, true);
+        if (existing) existing.replaceWith(badgeEl);
+        else timeEl.after(badgeEl);
+      });
+    } catch (_) {}
+  }
+
+  function onOwnBadgeClick(event) {
+    event.stopPropagation();
+    const el = event.currentTarget;
+    if (el && el._mvRecord) void openOwnModal(el._mvRecord, el._mvSubject || "");
+  }
+
+  function updateOwnBadgeEl(badgeEl, badgeInfo, record, subject, signature, thread) {
+    if (thread) badgeEl.classList.add("mail-view-own-thread-badge");
+    badgeEl._mvRecord = record || null;
+    badgeEl._mvSubject = subject || "";
+    badgeEl.dataset.state = badgeInfo.state;
+    badgeEl.dataset.checks = badgeInfo.checks || "double-green";
+    badgeEl.dataset.mailViewSignature = signature;
+    badgeEl.removeAttribute("style");
+    if (badgeEl.tagName === "BUTTON") {
+      badgeEl.type = "button";
+      badgeEl.removeAttribute("role");
+      badgeEl.title = badgeInfo.label + " \u00b7 View tracking details";
+      badgeEl.setAttribute("aria-label", badgeInfo.label + ". View tracking details");
+    } else {
+      badgeEl.setAttribute("role", "img");
+      badgeEl.title = badgeInfo.label + " \u00b7 No Mail Receipts tracking record for this message";
+      badgeEl.setAttribute("aria-label", badgeInfo.label);
+    }
+    const hiddenLabel = ownEl("span", "mail-view-own-visually-hidden", badgeInfo.label);
+    badgeEl.replaceChildren(ownCheckSvg(badgeEl.dataset.checks, badgeInfo.state), hiddenLabel);
+    return badgeEl;
+  }
+
+  function makeOwnBadgeEl(badgeInfo, record, subject, signature, thread) {
+    const badgeEl = document.createElement(record ? "button" : "span");
+    badgeEl.className = thread ? "mail-view-own-badge mail-view-own-thread-badge" : "mail-view-own-badge";
+    if (record) badgeEl.addEventListener("click", onOwnBadgeClick);
+    return updateOwnBadgeEl(badgeEl, badgeInfo, record, subject, signature, thread);
+  }
+
   async function renderOwnBadges(force) {
     const kind = ownPageKind();
     if (!kind) { stripOwnBadges(); return; }
@@ -795,53 +993,54 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       let record = assignedByRow.get(row) || null;
       let badgeInfo;
       if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
-      else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "schedule"};
+      else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
       else badgeInfo = ownBadgeFor(record);
       const signature = kind + "|" + (record ? record.id : "none") + "|" + badgeInfo.state + "|" + badgeInfo.label + "|" + (badgeInfo.checks || "double");
       const existingCell = row.querySelector(".mail-view-own-cell");
       const existing = existingCell ? existingCell.querySelector(".mail-view-own-badge") : null;
       const recipientEl = row.querySelector(".yW, [email]");
       const recipientCell = recipientEl ? recipientEl.closest("td, th") : null;
+      const dateCell = row.querySelector(".xW");
       // Correct placement is inside the recipient cell itself. Gmail keeps a
       // hidden copy of the recipient inside a display:none container in the
       // same cell, so hugging the recipient element can land the badge in
       // that hidden container where it never renders.
       const placedInline = Boolean(existingCell && recipientCell && existingCell.parentNode === recipientCell);
       const placedByRecipient = !recipientCell || placedInline;
-      if (!force && placedByRecipient && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
-      if (existingCell) existingCell.remove();
-      const dateCell = row.querySelector(".xW");
-      const cellTag = dateCell && dateCell.tagName === "TD" ? "td" : (row.querySelector("td") ? "td" : "div");
-      const ownCell = document.createElement(recipientCell ? "span" : cellTag);
-      ownCell.className = recipientCell ? "mail-view-own-cell mail-view-own-inline-cell" : "mail-view-own-cell";
+      const placedOk = placedByRecipient || Boolean(existingCell && existingCell.parentNode === row);
+      if (!force && placedOk && existingCell && existing && existing.dataset.mailViewSignature === signature) continue;
+      let ownCell;
       let badgeEl;
-      if (record) {
-        badgeEl = document.createElement("button");
-        badgeEl.type = "button";
-        badgeEl.title = badgeInfo.label + " · View tracking details";
-        badgeEl.setAttribute("aria-label", badgeInfo.label + ". View tracking details");
-        badgeEl.addEventListener("click", event => {
-          event.stopPropagation();
-          void openOwnModal(record, subject);
-        });
+      let needsInsert = true;
+      if (placedOk && existingCell) {
+        // Retain the cell node across signature changes and forced rerenders
+        // so Gmail churn cannot blink the icon. Only contents update.
+        ownCell = existingCell;
+        ownCell.removeAttribute("style");
+        ownCell.className = ownCell.parentNode === recipientCell ? "mail-view-own-cell mail-view-own-inline-cell" : "mail-view-own-cell";
+        needsInsert = false;
+        const wantTag = record ? "BUTTON" : "SPAN";
+        if (existing && existing.tagName === wantTag) {
+          badgeEl = existing;
+          if (existing.dataset.mailViewSignature !== signature) updateOwnBadgeEl(badgeEl, badgeInfo, record, subject, signature, false);
+          else { badgeEl._mvRecord = record || null; badgeEl._mvSubject = subject || ""; }
+        } else {
+          badgeEl = makeOwnBadgeEl(badgeInfo, record, subject, signature, false);
+          ownCell.replaceChildren(badgeEl);
+        }
       } else {
-        badgeEl = document.createElement("span");
-        badgeEl.title = badgeInfo.label + " · No Mail Receipts tracking record for this message";
-        badgeEl.setAttribute("role", "img");
-        badgeEl.setAttribute("aria-label", badgeInfo.label);
+        if (existingCell) existingCell.remove();
+        const cellTag = dateCell && dateCell.tagName === "TD" ? "td" : (row.querySelector("td") ? "td" : "div");
+        ownCell = document.createElement(recipientCell ? "span" : cellTag);
+        ownCell.className = recipientCell ? "mail-view-own-cell mail-view-own-inline-cell" : "mail-view-own-cell";
+        badgeEl = makeOwnBadgeEl(badgeInfo, record, subject, signature, false);
+        ownCell.appendChild(badgeEl);
       }
-      badgeEl.className = "mail-view-own-badge";
-      badgeEl.dataset.state = badgeInfo.state;
-      badgeEl.dataset.mailViewSignature = signature;
-      badgeEl.dataset.checks = badgeInfo.checks || "double-green";
-      const hiddenLabel = ownEl("span", "mail-view-own-visually-hidden", badgeInfo.label);
-      badgeEl.replaceChildren(ownCheckSvg(badgeEl.dataset.checks, badgeInfo.state), hiddenLabel);
-      ownCell.appendChild(badgeEl);
       // Sit inline inside the recipient cell, right before the visible "To:"
       // container, so the icon shares the text line box in tall Gmail rows
       // instead of centering in the row. Never insert beside the recipient
       // element itself: Gmail duplicates it inside a display:none container.
-      if (recipientCell) {
+      if (needsInsert && recipientCell) {
         let ref = null;
         for (const child of recipientCell.children) {
           if (child.getClientRects().length) { ref = child; break; }
@@ -855,11 +1054,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
           fallbackCell.className = "mail-view-own-cell";
           fallbackCell.appendChild(badgeEl);
           row.insertBefore(fallbackCell, dateCell);
+          ownCell = fallbackCell;
         }
       }
-      else if (dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
-      else if (dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
-      else row.appendChild(ownCell);
+      else if (needsInsert && dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
+      else if (needsInsert && dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
+      else if (needsInsert) row.appendChild(ownCell);
       if (badgeInfo.checks === "question" && recipientCell && ownCell.parentElement === recipientCell) {
         alignQuestionMark(ownCell, badgeEl, recipientCell);
         continue;
@@ -914,6 +1114,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         }
       } catch (_) {}
     }
+    renderOwnThreadBadges(kind);
   }
 
   chrome.runtime.onMessage.addListener(message => {

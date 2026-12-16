@@ -375,9 +375,9 @@
     for (const anchor of state.editor.querySelectorAll("a[href]")) {
       if (isProtectedElement(anchor)) continue;
       let value = null;
-      if (anchor.dataset.mailViewLink) {
-        const rewrite = rewriteByAnchor.get(anchor);
-        value = rewrite ? rewrite.original : null;
+      const rewrite = anchor.dataset.mailViewLink ? rewriteByAnchor.get(anchor) : null;
+      if (rewrite && anchor.href === rewrite.redirect) {
+        value = rewrite.original;
       } else {
         try {
           const parsed = new URL(anchor.href);

@@ -9,9 +9,11 @@
     {id:'m7', subject:'Weekly report', recipients:['sam@example.com'], createdAt:'2026-12-01T15:00:00Z', sentAt:'2026-12-01T15:00:00Z', firstOpenAt:'2026-12-02T15:00:00Z', lastOpenAt:'2026-12-02T15:00:00Z', openCount:5, clickCount:0},
     {id:'m8', subject:'Sync', recipients:['alex@example.com'], createdAt:'2026-12-10T15:00:00Z', sentAt:'2026-12-10T15:00:00Z', firstOpenAt:null, lastOpenAt:null, openCount:0, clickCount:0},
     {id:'m9', subject:'Sync', recipients:['alex@example.com'], createdAt:'2026-12-12T15:00:00Z', sentAt:'2026-12-12T15:00:00Z', firstOpenAt:'2026-12-13T15:00:00Z', lastOpenAt:'2026-12-13T15:00:00Z', openCount:4, clickCount:0},
-    {id:'m10', subject:'Hello there', recipients:['lee@example.com'], createdAt:'2026-12-15T17:00:00Z', sentAt:null, firstOpenAt:null, lastOpenAt:null, openCount:0, clickCount:0}
+    {id:'m10', subject:'Hello there', recipients:['lee@example.com'], createdAt:'2026-12-15T17:00:00Z', sentAt:null, firstOpenAt:null, lastOpenAt:null, openCount:0, clickCount:0},
+    {id:'m11', subject:'', recipients:['aryan.cs.app@gmail.com'], createdAt:'2026-12-16T00:15:00Z', sentAt:'2026-12-16T00:15:00Z', firstOpenAt:null, lastOpenAt:null, openCount:0, clickCount:0},
+    {id:'m12', subject:'', recipients:['sam@example.com'], createdAt:'2026-12-15T13:00:00Z', sentAt:null, firstOpenAt:null, lastOpenAt:null, openCount:0, clickCount:0}
   ];
-  const settings = {globalTrackingEnabled:true, linkTrackingEnabled:true, reminder24Enabled:true, reminder48Enabled:true, reminder72Enabled:true, autoTrackEnabled:true};
+  const settings = {globalTrackingEnabled:true, linkTrackingEnabled:true, reminder24Enabled:true, reminder48Enabled:true, reminder72Enabled:true, autoTrackEnabled:true, timezone:'America/New_York', locale:'en-US'};
   window.__mvListeners = [];
   window.chrome = {
     runtime: {
