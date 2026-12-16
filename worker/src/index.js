@@ -476,6 +476,15 @@ async function deliverDue(env, onlyId = null) {
         continue;
       }
     }
+    if (job.kind === 'open' && !normalizeRfcMessageId(job.rfc_message_id || '')) {
+      if (job.attempts < 24) {
+        const retryAt = new Date(Date.now() + 5_000).toISOString();
+        await env.DB.prepare(`UPDATE notification_jobs SET status = 'pending', next_attempt_at = ?,
+          locked_until = NULL, last_error = 'Waiting for Gmail Message-ID backfill'
+          WHERE id = ? AND locked_until = ?`).bind(retryAt, job.id, lease).run();
+        continue;
+      }
+    }
     try {
       const providerId = await sendResend(env, job, settings);
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'sent', sent_at = ?,
