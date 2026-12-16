@@ -340,6 +340,79 @@ async function newPage(browser, scheme) {
     }
     {
       const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-dom-variants: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        // Real-header shapes from the user screenshot: a stray visible
+        // heading before the thread subject, the sender as an h3.gD
+        // wrapper with the address in a .go span, text-only recipients,
+        // a relative-only timestamp on the first message and a
+        // full-month-name title on the second.
+        const main = document.querySelector('[role="main"]');
+        const stray = document.createElement('h2');
+        stray.textContent = 'Conversation details';
+        main.insertBefore(stray, main.firstChild);
+        const mins = Math.max(1, Math.round((Date.now() - Date.parse('2026-12-16T00:15:00Z')) / 60000));
+        const stamps = document.querySelectorAll('span.g3');
+        if (stamps[0]) { stamps[0].removeAttribute('title'); stamps[0].textContent = '(' + mins + ' minutes ago)'; }
+        if (stamps[1]) { stamps[1].setAttribute('title', 'Tuesday, December 15, 2026 at 9:00 AM'); stamps[1].textContent = '9:00 AM (11 hours ago)'; }
+        document.querySelectorAll('.adn').forEach(row => {
+          const sender = row.querySelector('span.gD');
+          if (sender) {
+            const h = document.createElement('h3');
+            h.className = 'gD';
+            h.innerHTML = '<span>Aryan Gupta</span> <span class="go">&lt;aryan.cs.app@gmail.com&gt;</span>';
+            sender.replaceWith(h);
+          }
+          const emailSpan = row.querySelector('.g2 span[email]');
+          if (emailSpan) emailSpan.remove();
+        });
+        document.title = '(no subject) - aryan.cs.app@gmail.com - Gmail';
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const variants = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks));
+      check('thread DOM variants (stray heading, h3 sender, sender pollution, relative and full-month dates) still match', variants.join(',') === 'single-gray,double-green,question', variants.join(','));
+      await page.screenshot({path: path.join(OUT, 'thread-dom-variants-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-hydration: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        // Header starts partial: no subject heading, empty recipient
+        // line, timestamp title not yet attached.
+        const subject = document.querySelector('[role="main"] h2');
+        if (subject) subject.remove();
+        const first = document.querySelectorAll('.adn')[0];
+        const line = first.querySelector('.g2');
+        if (line) line.textContent = '';
+        const stamp = first.querySelector('span.g3');
+        if (stamp) stamp.removeAttribute('title');
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const partial = await page.evaluate(() => document.querySelectorAll('.mail-view-own-thread-badge')[0]?.dataset.checks);
+      check('thread badge drawn from partial header starts untracked', partial === 'question', partial);
+      await page.evaluate(() => {
+        const mainEl = document.querySelector('[role="main"]');
+        const h = document.createElement('h2');
+        h.textContent = '(no subject)';
+        mainEl.insertBefore(h, document.querySelector('.adn'));
+        const first = document.querySelectorAll('.adn')[0];
+        const line = first.querySelector('.g2');
+        if (line) line.innerHTML = 'to Aryan <span email="aryan.cs.app@gmail.com"></span>';
+      });
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge')[0]?.dataset.checks === 'single-gray', null, {timeout: 5000});
+      check('thread badge updates in place when header finishes hydrating', true);
+      await page.screenshot({path: path.join(OUT, 'thread-hydration-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
       page.on('pageerror', e => errors.push('scheduled-search: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-scheduled-status.html') + '#search/in%3Ascheduled');
       await page.addScriptTag({path: CONTENT});

@@ -298,7 +298,7 @@
     }
     try {
       for (const container of ownThreadContainers(main)) {
-        const timeEl = container.querySelector("span.g3");
+        const timeEl = container.querySelector(".g3");
         const host = timeEl ? timeEl.parentNode : null;
         if (host && !host.querySelector(":scope > .mail-view-own-thread-badge")) return true;
       }
@@ -319,6 +319,16 @@
     });
     if (fingerprint === lastPublishedFingerprint) {
       if (ownBadgesMissing()) void renderOwnBadges();
+      else {
+        // Thread-view snapshots carry no list rows, so this fingerprint
+        // cannot see a thread header finish hydrating (subject, recipient
+        // or date appearing after the first render). Re-running the
+        // idempotent thread render lets a badge drawn from a partial
+        // header update in place instead of sticking as untracked while
+        // the list row for the same send shows the matched checks.
+        const kind = ownPageKind();
+        if (kind) { try { renderOwnThreadBadges(kind); } catch (_) {} }
+      }
       return;
     }
     lastPublishedFingerprint = fingerprint;
@@ -485,12 +495,18 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   function parseOwnRowDate(text, nowMs) {
     let value = String(text || "").trim();
     if (!value) return NaN;
+    const relativeMs = (raw) => {
+      const rel = String(raw || "").match(/(\d+)\s*(second|minute|hour|day)s?\s*ago/i);
+      if (!rel) return NaN;
+      const mult = {second: 1000, minute: 60000, hour: 3600000, day: 86400000}[rel[2].toLowerCase()];
+      return nowMs - Number(rel[1]) * mult;
+    };
     // Gmail thread headers append a relative annotation such as
     // "7:15 PM (34 minutes ago)". It is not part of the date and made
     // Date.parse fail, which dropped the thread badge to untracked
     // while the list row (full date in its title) still matched.
     value = value.replace(/\s*\([^)]*\)\s*$/, "").trim();
-    if (!value) return NaN;
+    if (!value) return relativeMs(text);
     const timePattern = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*([ap]\.?m\.?)?$/i;
     const applyTime = (date, match) => {
       let hours = Number(match[1]);
@@ -542,7 +558,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     // month names count too: Gmail thread titles read "Tuesday, December
     // 15, 2026 at 7:15 PM", which the abbreviated-month gate rejected.
     const monthWord = /(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b/i;
-    if (!monthWord.test(value) && !/\b\d{1,2}[\/-]\d{1,2}/.test(value)) return NaN;
+    if (!monthWord.test(value) && !/\b\d{1,2}[\/-]\d{1,2}/.test(value)) return relativeMs(value);
     // Manual month-name parse. Several real Gmail title formats (full
     // month name, "at" separator, weekday prefix) are rejected by
     // Date.parse, and bare-time fallbacks lose the day. Extract the
@@ -1014,13 +1030,13 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 
   function ownThreadContainers(main) {
     const out = [];
-    for (const timeEl of main.querySelectorAll("span.g3")) {
+    for (const timeEl of main.querySelectorAll(".g3")) {
       if (!isVisible(timeEl)) continue;
       let container = timeEl;
       let found = null;
       for (let depth = 0; depth < 8 && container; depth++) {
-        const times = container.querySelectorAll ? container.querySelectorAll("span.g3") : [];
-        if (times.length === 1 && container.querySelector("span.gD")) { found = container; break; }
+        const times = container.querySelectorAll ? container.querySelectorAll(".g3") : [];
+        if (times.length === 1 && container.querySelector(".gD, [email], .g2")) { found = container; break; }
         container = container.parentElement;
       }
       if (!found || out.includes(found)) continue;
@@ -1077,70 +1093,251 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     } catch (_) { return null; }
   }
 
+  function textExcluding(element, excluded) {
+    let out = "";
+    const walk = (node) => {
+      if (!node) return;
+      if (node.nodeType === 3) { out += node.textContent || ""; return; }
+      if (node.nodeType !== 1) return;
+      if (excluded.has(node)) return;
+      for (const child of node.childNodes) walk(child);
+    };
+    walk(element);
+    return out;
+  }
+
+  // Every plausible subject for the opened thread, in order: visible
+  // headings inside the message area, explicit data-subject values, then
+  // the subject Gmail itself puts in the tab title. Trying more than the
+  // first heading matters because Gmail can render other headings (panels,
+  // accessibility text) before the thread subject; recipient and date
+  // gates still decide every attempt, so a wrong candidate cannot match.
+  function threadSubjectCandidates(main) {
+    const candidates = [];
+    const seen = new Set();
+    const add = (value) => {
+      const text = cleanText(value);
+      const key = text.toLowerCase();
+      if (text && !seen.has(key)) { seen.add(key); candidates.push(text); }
+    };
+    for (const el of main.querySelectorAll("h2")) {
+      if (isVisible(el)) add(el.innerText || el.textContent);
+    }
+    for (const el of main.querySelectorAll("[data-subject]")) {
+      add(el.getAttribute("data-subject"));
+    }
+    const title = cleanText(document.title)
+      .replace(/\s*-\s*Gmail\s*$/i, "")
+      .replace(/\s*-\s*[^\s@]+@[^\s@]+\s*$/i, "")
+      .trim();
+    add(title);
+    return candidates;
+  }
+
+  // Last list assignment per record, so an opened thread can be reconciled
+  // with the exact record its list row matched. Lookup still requires the
+  // same normalized subject, a send time within two minutes, and shared
+  // recipient evidence (email token or name word), and only ever returns
+  // a record when exactly one cached entry qualifies.
+  const ownListMatchCache = new Map();
+  function rememberListMatch(record, subjectText, recipientTextValue, dateMs) {
+    if (!record || !record.id || !Number.isFinite(dateMs)) return;
+    const recipientLower = String(recipientTextValue || "").toLowerCase();
+    const entry = {
+      recordId: record.id,
+      needle: rowSubjectNeedle(subjectText),
+      ms: dateMs,
+      tokens: ownEmailTokens(recipientLower),
+      words: new Set(recipientLower.match(/[a-z][a-z0-9._%+-]*/g) || [])
+    };
+    ownListMatchCache.set(record.id + "|" + Math.round(dateMs / 60000), entry);
+    while (ownListMatchCache.size > 300) {
+      ownListMatchCache.delete(ownListMatchCache.keys().next().value);
+    }
+  }
+
+  function lookupListMatch(descriptor, kind, nowMs) {
+    try {
+      const needle = rowSubjectNeedle(descriptor.subject);
+      const threadMs = parseOwnRowDate(descriptor.dateText, nowMs);
+      if (!Number.isFinite(threadMs)) return null;
+      const threadTokens = ownEmailTokens(descriptor.recipient);
+      const threadWords = new Set(String(descriptor.recipient || "").toLowerCase().match(/[a-z][a-z0-9._%+-]*/g) || []);
+      const found = new Map();
+      for (const entry of ownListMatchCache.values()) {
+        if (entry.needle !== needle) continue;
+        if (Math.abs(entry.ms - threadMs) > 2 * 60 * 1000) continue;
+        const overlap = [...entry.tokens].some(token => threadTokens.has(token)) ||
+          [...entry.words].some(word => word !== "to" && threadWords.has(word));
+        if (!overlap) continue;
+        const record = ownRows.find(item => item && item.id === entry.recordId);
+        if (!record) continue;
+        const meta = ownRecordMeta(record);
+        if (kind === "sent" && Number.isFinite(meta.sentMs) && meta.sentMs > nowMs) continue;
+        if (kind === "scheduled" && Number.isFinite(meta.sentMs) && meta.sentMs <= nowMs) continue;
+        found.set(record.id, record);
+      }
+      return found.size === 1 ? [...found.values()][0] : null;
+    } catch (_) { return null; }
+  }
+
+  // Descriptor for one opened message header. Date evidence comes from
+  // the timestamp element title, aria-label and text, its parents, and
+  // any time element in the header. Recipient evidence excludes the
+  // sender: the sender name element, the first address element, and any
+  // .go address display contribute their addresses to a sender set that
+  // is stripped from recipient parts and texts, so a sender address can
+  // never disable the display-name fallback for a name-only recipient.
+  // A self-addressed send still matches through its "to <name>" text.
+  function threadDescriptorFor(container, subject, nowMs) {
+    const timeEl = container.querySelector(".g3");
+    const dateCandidates = [];
+    const pushDate = (value) => {
+      if (value && String(value).trim()) dateCandidates.push(String(value).trim());
+    };
+    if (timeEl) {
+      pushDate(timeEl.getAttribute("title"));
+      pushDate(timeEl.getAttribute("aria-label"));
+      pushDate(timeEl.textContent);
+      let ancestor = timeEl.parentElement;
+      for (let depth = 0; depth < 2 && ancestor; depth++) {
+        pushDate(ancestor.getAttribute && ancestor.getAttribute("title"));
+        pushDate(ancestor.getAttribute && ancestor.getAttribute("aria-label"));
+        ancestor = ancestor.parentElement;
+      }
+    }
+    const timeTag = container.querySelector("time");
+    if (timeTag) {
+      pushDate(timeTag.getAttribute("datetime"));
+      pushDate(timeTag.textContent);
+    }
+    const dateText = dateCandidates.find(candidate => Number.isFinite(parseOwnRowDate(candidate, nowMs))) ||
+      dateCandidates.find(Boolean) || "";
+
+    const senderLead = container.querySelector(".gD") || container.querySelector("[email]");
+    const senderExcluded = new Set();
+    if (senderLead) {
+      senderExcluded.add(senderLead);
+      const leadEmailEl = senderLead.querySelector ? senderLead.querySelector("[email]") : null;
+      if (leadEmailEl) senderExcluded.add(leadEmailEl);
+    }
+    const firstEmailEl = container.querySelector("[email]");
+    if (firstEmailEl) senderExcluded.add(firstEmailEl);
+    const senderEmails = new Set();
+    const collectSender = (el) => {
+      if (!el || !el.getAttribute) return;
+      const attr = (el.getAttribute("email") || "").trim().toLowerCase();
+      if (attr) senderEmails.add(attr);
+      for (const token of ownEmailTokens(el.textContent || "")) senderEmails.add(token);
+      if (el.querySelectorAll) {
+        for (const sub of el.querySelectorAll("[email]")) {
+          const subValue = (sub.getAttribute("email") || "").trim().toLowerCase();
+          if (subValue) senderEmails.add(subValue);
+        }
+      }
+    };
+    collectSender(senderLead);
+    collectSender(firstEmailEl);
+    if (container.querySelectorAll) {
+      for (const goEl of container.querySelectorAll(".go")) collectSender(goEl);
+    }
+
+    const recipientParts = [];
+    const seenAttr = new Set();
+    for (const el of container.querySelectorAll("[email]")) {
+      if (senderExcluded.has(el)) continue;
+      const val = (el.getAttribute("email") || "").trim();
+      if (!val) continue;
+      const key = val.toLowerCase();
+      if (senderEmails.has(key) || seenAttr.has(key)) continue;
+      seenAttr.add(key);
+      recipientParts.push(val);
+    }
+    for (const anchor of container.querySelectorAll('a[href^="mailto:"]')) {
+      const match = (anchor.getAttribute("href") || "").match(/mailto:([^?]+)/i);
+      if (!match) continue;
+      let val = "";
+      try { val = decodeURIComponent(match[1]).trim(); } catch (_) { val = match[1].trim(); }
+      const key = val.toLowerCase();
+      if (!val || senderEmails.has(key) || seenAttr.has(key)) continue;
+      seenAttr.add(key);
+      recipientParts.push(val);
+    }
+
+    const cleanRecipientText = (raw) => {
+      let out = String(raw || "");
+      for (const email of senderEmails) out = out.split(email).join(" ");
+      return cleanText(out);
+    };
+    const textParts = [];
+    const seenText = new Set();
+    const pushText = (raw) => {
+      const txt = cleanRecipientText(raw);
+      const key = txt.toLowerCase();
+      if (txt && !seenText.has(key)) { seenText.add(key); textParts.push(txt); }
+    };
+    for (const el of container.querySelectorAll(".g2, .yW, .gD")) {
+      if (senderExcluded.has(el)) continue;
+      pushText(textExcluding(el, senderExcluded));
+    }
+    if (container.querySelectorAll) {
+      for (const el of container.querySelectorAll("[aria-label]")) {
+        const label = (el.getAttribute("aria-label") || "").trim();
+        if (/^\s*to\b/i.test(label)) pushText(label);
+      }
+    }
+    return {
+      key: container,
+      subject,
+      recipient: (recipientParts.join(" ") + " " + textParts.join(" ")).trim(),
+      dateText
+    };
+  }
+
   function renderOwnThreadBadges(kind) {
     try {
+      ensureOwnStyles();
       const main = document.querySelector('[role="main"]');
       if (!main) return;
       const containers = ownThreadContainers(main);
       if (!containers.length) return;
-      // Scope the subject to the message area. The first h2 in the whole
-      // document can belong to a settings or side panel, which silently
-      // mismatched every thread badge while list rows still matched.
-      const threadSubject = visibleText(main, ["h2", "[data-subject]"]) || (document.querySelector("h2")?.textContent || "").trim();
       const nowMs = Date.now();
-      const descriptors = containers.map(container => {
-        const timeEl = container.querySelector("span.g3");
-        // Prefer whichever of title or text actually parses. Real thread
-        // headers can carry a bare time plus a relative annotation in one
-        // and a full date in the other.
-        let dateText = "";
-        if (timeEl) {
-          const candidates = [(timeEl.getAttribute("title") || "").trim(), (timeEl.getAttribute("aria-label") || "").trim(), (timeEl.textContent || "").trim()];
-          dateText = candidates.find(candidate => Number.isFinite(parseOwnRowDate(candidate, nowMs))) || candidates.find(Boolean) || "";
-        }
-        // The first .gD element in a message header is the sender. Every
-        // other address element is recipient evidence, including a
-        // recipient rendered as .gD in some Gmail builds. The sender
-        // address is also dropped from non-.gD elements so it cannot
-        // disable the display-name fallback on normal sent mail; a
-        // self-addressed send still matches through its "to <name>" text.
-        const senderEl = container.querySelector("span.gD") || container.querySelector("[email]");
-        const senderEmail = senderEl ? (senderEl.getAttribute("email") || "").trim().toLowerCase() : "";
-        const recipientParts = [];
-        const seenAttr = new Set();
-        for (const el of container.querySelectorAll("[email]")) {
-          if (el === senderEl) continue;
-          const val = (el.getAttribute("email") || "").trim();
-          if (!val) continue;
-          const key = val.toLowerCase();
-          if (key === senderEmail || seenAttr.has(key)) continue;
-          seenAttr.add(key);
-          recipientParts.push(val);
-        }
-        const textParts = [];
-        const seenText = new Set();
-        for (const el of container.querySelectorAll(".g2, .yW, .gD")) {
-          if (el === senderEl) continue;
-          const txt = (el.textContent || "").trim();
-          if (txt && !seenText.has(txt.toLowerCase())) { seenText.add(txt.toLowerCase()); textParts.push(txt); }
-        }
-        return {key: container, subject: threadSubject, recipient: (recipientParts.join(" ") + " " + textParts.join(" ")).trim(), dateText};
-      });
+      const subjectCandidates = threadSubjectCandidates(main);
+      const primarySubject = subjectCandidates[0] || "";
+      const descriptors = containers.map(container => threadDescriptorFor(container, primarySubject, nowMs));
       const assigned = assignFromDescriptors(descriptors, kind, nowMs);
       const usedThreadRecords = new Set();
       for (const record of assigned.values()) { if (record) usedThreadRecords.add(record); }
-      descriptors.forEach((descriptor, index) => {
+      descriptors.forEach(descriptor => {
         let record = assigned.get(descriptor.key) || null;
+        let resolvedSubject = descriptor.subject;
         if (!record) {
-          const fallback = uniqueThreadRecord(descriptor, kind, nowMs);
-          if (fallback && !usedThreadRecords.has(fallback)) { record = fallback; usedThreadRecords.add(fallback); }
+          const attempts = [descriptor];
+          for (const candidate of subjectCandidates) {
+            if (candidate !== descriptor.subject) attempts.push({...descriptor, subject: candidate});
+          }
+          for (const attempt of attempts) {
+            let found = null;
+            if (attempt !== descriptor) {
+              const altAssigned = assignFromDescriptors([attempt], kind, nowMs);
+              found = altAssigned.get(attempt.key) || null;
+            }
+            if (!found) found = uniqueThreadRecord(attempt, kind, nowMs);
+            if (!found) found = lookupListMatch(attempt, kind, nowMs);
+            if (found && !usedThreadRecords.has(found)) {
+              record = found;
+              resolvedSubject = attempt.subject;
+              usedThreadRecords.add(found);
+              break;
+            }
+          }
         }
         let badgeInfo;
         if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
         else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
         else badgeInfo = ownBadgeFor(record);
         const signature = "thread|" + kind + "|" + (record ? record.id : "none") + "|" + badgeInfo.state + "|" + badgeInfo.label + "|" + (badgeInfo.checks || "double");
-        const timeEl = descriptor.key.querySelector("span.g3");
+        const timeEl = descriptor.key.querySelector(".g3");
         if (!timeEl || !timeEl.parentNode) return;
         const host = timeEl.parentNode;
         const existing = host.querySelector(":scope > .mail-view-own-thread-badge");
@@ -1149,11 +1346,11 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
           return;
         }
         if (existing && existing.tagName === (record ? "BUTTON" : "SPAN")) {
-          updateOwnBadgeEl(existing, badgeInfo, record, threadSubject, signature, true);
+          updateOwnBadgeEl(existing, badgeInfo, record, resolvedSubject, signature, true);
           if (existing.previousSibling !== timeEl) timeEl.after(existing);
           return;
         }
-        const badgeEl = makeOwnBadgeEl(badgeInfo, record, threadSubject, signature, true);
+        const badgeEl = makeOwnBadgeEl(badgeInfo, record, resolvedSubject, signature, true);
         if (existing) existing.replaceWith(badgeEl);
         else timeEl.after(badgeEl);
       });
@@ -1234,6 +1431,13 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     for (const row of visibleRows) {
       const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
       let record = assignedByRow.get(row) || null;
+      if (record) {
+        try {
+          const cacheRecipient = rowRecipient(row) || "";
+          const cacheDateMs = parseOwnRowDate(rowDateText(row, subject, cacheRecipient, nowMs), nowMs);
+          rememberListMatch(record, subject, cacheRecipient, cacheDateMs);
+        } catch (_) {}
+      }
       let badgeInfo;
       if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
       else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
