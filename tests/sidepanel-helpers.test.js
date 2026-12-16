@@ -1288,6 +1288,57 @@ await acheck("showUnavailable default falls back to the not on Gmail empty state
   assert.equal(elements.emptyDescription.textContent, "The panel shows tracking status when your active tab is Gmail Sent.");
 });
 
+await acheck("setServiceState sets text with default idle and explicit status", () => {
+  resetAll();
+  elements.serviceState.textContent = "old";
+  elements.serviceState.dataset.state = "old-state";
+  sandbox.setServiceState("Not connected");
+  assert.equal(elements.serviceState.textContent, "Not connected");
+  assert.equal(elements.serviceState.dataset.state, "idle");
+  sandbox.setServiceState("Sign-in required", "error");
+  assert.equal(elements.serviceState.textContent, "Sign-in required");
+  assert.equal(elements.serviceState.dataset.state, "error");
+});
+
+await acheck("setPrefsMessage sets text with default empty state and explicit status", () => {
+  resetAll();
+  elements.trackingPrefsMessage.textContent = "old";
+  elements.trackingPrefsMessage.dataset.state = "old-state";
+  sandbox.setPrefsMessage("Saved");
+  assert.equal(elements.trackingPrefsMessage.textContent, "Saved");
+  assert.equal(elements.trackingPrefsMessage.dataset.state, "");
+  sandbox.setPrefsMessage("Could not save", "error");
+  assert.equal(elements.trackingPrefsMessage.textContent, "Could not save");
+  assert.equal(elements.trackingPrefsMessage.dataset.state, "error");
+});
+
+await acheck("showServiceEmpty sets title, description and visibility", () => {
+  resetAll();
+  elements.serviceEmptyTitle.textContent = "old title";
+  elements.serviceEmptyDescription.textContent = "old description";
+  elements.serviceEmptyState.hidden = true;
+  elements.serviceMessageList.hidden = false;
+  sandbox.showServiceEmpty("No tracked messages", "Sent mail will appear here.");
+  assert.equal(elements.serviceEmptyTitle.textContent, "No tracked messages");
+  assert.equal(elements.serviceEmptyDescription.textContent, "Sent mail will appear here.");
+  assert.equal(elements.serviceEmptyState.hidden, false);
+  assert.equal(elements.serviceMessageList.hidden, true);
+});
+
+await acheck("makeElement applies tag, class, and text only when provided", () => {
+  resetAll();
+  const full = sandbox.makeElement("span", "row-name", "Hello");
+  assert.equal(full.tagName, "SPAN");
+  assert.equal(full.className, "row-name");
+  assert.equal(full.textContent, "Hello");
+  const bare = sandbox.makeElement("div");
+  assert.equal(bare.className, "");
+  assert.equal(bare.textContent, "");
+  const zero = sandbox.makeElement("span", "", 0);
+  assert.equal(zero.className, "");
+  assert.equal(zero.textContent, "0");
+});
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 if (failures.length) console.log(failures.join("\n"));
