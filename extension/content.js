@@ -79,6 +79,10 @@
     return null;
   }
 
+  function ownThreadRenderKind() {
+    return isScheduledView() ? 'scheduled' : 'sent';
+  }
+
   function stripOwnBadges() {
     document.querySelectorAll(".mail-view-own-cell").forEach(cell => cell.remove());
     document.querySelectorAll(".mail-view-own-badge").forEach(badge => badge.remove());
@@ -327,7 +331,8 @@
         // header update in place instead of sticking as untracked while
         // the list row for the same send shows the matched checks.
         const kind = ownPageKind();
-        if (kind) { try { renderOwnThreadBadges(kind); } catch (_) {} }
+        const main = document.querySelector('[role="main"]');
+        if (kind || (main && ownThreadContainers(main).length)) { try { renderOwnThreadBadges(kind || ownThreadRenderKind()); } catch (_) {} }
       }
       return;
     }
@@ -1736,7 +1741,20 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 
   async function renderOwnBadges(force) {
     const kind = ownPageKind();
-    if (!kind) { stripOwnBadges(); return; }
+    if (!kind) {
+      stripOwnBadges();
+      const main = document.querySelector('[role="main"]');
+      if (!main || !ownThreadContainers(main).length) return;
+      ensureOwnStyles();
+      if (Date.now() - ownFetchedAt > OWN_CACHE_MS && !ownFetchPromise) {
+        const rowsBefore = ownRows;
+        void refreshOwnRows().then(() => {
+          if (ownRows !== rowsBefore) void renderOwnBadges();
+        });
+      }
+      renderOwnThreadBadges(ownThreadRenderKind());
+      return;
+    }
     ensureOwnStyles();
     // Render badges from the cached rows right away, then refresh in the
     // background and re-render once fresh rows land. A slow or unreachable
@@ -1744,7 +1762,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     if (Date.now() - ownFetchedAt > OWN_CACHE_MS && !ownFetchPromise) {
       const rowsBefore = ownRows;
       void refreshOwnRows().then(() => {
-        if (ownRows !== rowsBefore && ownPageKind()) void renderOwnBadges();
+        if (ownRows !== rowsBefore) void renderOwnBadges();
       });
     }
     const main = document.querySelector('[role="main"]');
@@ -1886,7 +1904,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     } else {
       ownFetchedAt = 0;
       void refreshOwnRows().then(() => {
-        if (ownPageKind()) void renderOwnBadges();
+        void renderOwnBadges();
       });
       void renderOwnBadges();
     }
@@ -1896,7 +1914,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   window.addEventListener("resize", () => {
     clearTimeout(ownResizeTimer);
     ownResizeTimer = setTimeout(() => {
-      if (ownPageKind()) void renderOwnBadges(true);
+      void renderOwnBadges(true);
     }, 150);
   });
 
