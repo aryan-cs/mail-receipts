@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, getCalendar } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, getCalendar, tokenEquals, isSelfViewRequest, getSettings } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -91,6 +91,35 @@ const janLegacy = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.00
 check('calendar legacy offset buckets winter open at 14 UTC', janLegacy.bestCombos[0] && janLegacy.bestCombos[0].hour === 14 && janLegacy.timeZone === null, JSON.stringify(janLegacy.bestCombos[0]));
 const julCal = await getCalendar(calEnv([{ opened_at: '2026-07-06T14:30:00.000Z' }], []), 0, '2026-07-06', 'America/New_York');
 check('calendar zone buckets summer open at 10am EDT', julCal.bestCombos[0] && julCal.bestCombos[0].hour === 10 && julCal.bestCombos[0].weekday === 1, JSON.stringify(julCal.bestCombos[0]));
+
+// Token comparison: exact matches pass, everything else fails closed.
+check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
+check('token different same length', tokenEquals('test-token-locam', 'test-token-local') === false);
+check('token different length', tokenEquals('short', 'shorter-token') === false);
+check('token missing env value', tokenEquals('anything', undefined) === false);
+check('token non-string input', tokenEquals(123, '123') === false);
+
+// Self-view detection: only an exact mail.google.com Referer hostname
+// counts as the sender's own Gmail view; lookalike hosts do not.
+const refReq = ref => ({ headers: { get: name => (name === 'referer' ? ref : null) } });
+check('self-view gmail referer', isSelfViewRequest(refReq('https://mail.google.com/mail/u/0/#sent')) === true);
+check('self-view lookalike host rejected', isSelfViewRequest(refReq('https://mail.google.com.evil.example/')) === false);
+check('self-view other referer', isSelfViewRequest(refReq('https://mail.yahoo.com/')) === false);
+check('self-view missing referer', isSelfViewRequest(refReq(null)) === false);
+check('self-view invalid referer', isSelfViewRequest(refReq('not a url')) === false);
+
+// Settings readback: stored string values map to typed settings, unknown
+// keys are ignored, and a failing database read falls back to defaults.
+const settingsEnv = rows => ({ DB: { prepare: () => ({ all: async () => ({ results: rows }) }) } });
+const stored = await getSettings(settingsEnv([
+  { key: 'global_tracking_enabled', value: 'false' },
+  { key: 'notify_timezone', value: 'Europe/London' },
+  { key: 'unknown_key', value: 'false' }
+]));
+check('settings string false reads disabled', stored.globalTrackingEnabled === false, JSON.stringify(stored));
+check('settings string reads through', stored.timezone === 'Europe/London' && stored.linkTrackingEnabled === true, JSON.stringify(stored));
+const fallback = await getSettings({ DB: { prepare: () => { throw new Error('no table'); } } });
+check('settings DB failure falls back to defaults', fallback.globalTrackingEnabled === true && fallback.autoTrackEnabled === true && fallback.timezone === '' && fallback.locale === '', JSON.stringify(fallback));
 
 console.log('UNIT RESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);
