@@ -48,6 +48,16 @@ async function main() {
   check('invalid timezone 400', r.status === 400, r.status);
   r = await api('/api/settings', { method: 'PUT', body: { locale: 'en US!!' } });
   check('invalid locale 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { reminder24Enabled: 'false' } });
+  check('string boolean setting 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { unknownSetting: true } });
+  check('unknown setting only 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { timezone: 123 } });
+  check('numeric timezone 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { locale: 123 } });
+  check('numeric locale 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { timezone: ' America/New_York ' } });
+  check('padded timezone trimmed 200', r.status === 200 && r.json.settings.timezone === 'America/New_York', JSON.stringify(r.json));
   r = await api('/api/settings', { method: 'PUT', body: { reminder24Enabled: false } });
   check('boolean setting still works', r.status === 200 && r.json.settings.reminder24Enabled === false, JSON.stringify(r.json));
   r = await api('/api/settings', { method: 'PUT', body: { reminder24Enabled: true } });
