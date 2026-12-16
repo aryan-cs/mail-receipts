@@ -167,6 +167,15 @@ async function broadcast(env, event) {
 }
 
 async function recordOpen(env, id, userAgent = null) {
+  // Guard before the batch: a pre-send or pre-schedule fetch must not count,
+  // and it must not cancel the pending reminders either. The batch below is
+  // time-gated for the count, but its cancellation statement is not, so an
+  // early return here is what keeps future reminders alive. This mirrors
+  // the guard in recordClick.
+  try {
+    const guardRow = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first();
+    if (!guardRow?.sent_at || Date.parse(guardRow.sent_at) > Date.now()) return;
+  } catch { return; }
   const stamp = now();
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE messages SET
