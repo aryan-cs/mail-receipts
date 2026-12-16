@@ -252,6 +252,15 @@ async function launch() {
     await page.waitForFunction(() => document.querySelectorAll('.service-detail-button').length === 2, null, { timeout: 5000 });
     check('all filter button restores every service row', true);
 
+    // The panel refresh button requeries the active Gmail tab, renders the
+    // fresh snapshot, and reloads the service rows in the same gesture.
+    const tabBefore = await page.evaluate(() => window.__tabQueries);
+    const listBefore = await page.evaluate(() => window.__listCalls);
+    await page.click('#refreshButton');
+    await page.waitForFunction((b) => window.__tabQueries > b.tab && window.__listCalls > b.list, { tab: tabBefore, list: listBefore }, { timeout: 5000 });
+    await page.waitForFunction(() => document.querySelector('#visibleCount')?.textContent === '0', null, { timeout: 5000 });
+    check('panel refresh button requeries Gmail and reloads service rows', true);
+
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-sidepanel-detail-refresh.png', fullPage: true });
     await ctx.close();
