@@ -1469,12 +1469,22 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   function setRfcDebugStatus(step) {
     try {
       const base = String(document.title || '').replace(/^\[mvdbg:[^\]]+\]\s*/, '');
+      let debugEl = document.getElementById('mail-view-rfc-debug');
       if (step) {
         document.title = `[mvdbg:${step}] ${base}`;
         if (document.documentElement) document.documentElement.setAttribute('data-mail-view-last-rfc-step', step);
+        if (!debugEl) {
+          debugEl = document.createElement('div');
+          debugEl.id = 'mail-view-rfc-debug';
+          debugEl.setAttribute('aria-live', 'polite');
+          debugEl.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:2147483647;padding:6px 10px;border-radius:999px;background:#fff3cd;color:#5f370e;border:1px solid #f0c36d;font:12px/1.4 Arial,sans-serif;box-shadow:0 2px 8px rgba(0,0,0,.18);';
+          (document.body || document.documentElement).appendChild(debugEl);
+        }
+        debugEl.textContent = `RFC debug: ${step}`;
       } else {
         document.title = base;
         if (document.documentElement) document.documentElement.removeAttribute('data-mail-view-last-rfc-step');
+        if (debugEl) debugEl.remove();
       }
     } catch (_) {}
   }
