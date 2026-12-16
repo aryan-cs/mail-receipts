@@ -288,7 +288,7 @@
 
   function currentDetails(state) {
     const subjectInput = state.root.querySelector('input[name="subjectbox"], input[name="subject"]');
-    const subject = cleanText(subjectInput?.value || "", 500);
+    const subject = cleanText(subjectInput?.value || "", 998);
     const editor = state.editor;
     const recipientSet = new Set();
     for (const element of state.root.querySelectorAll("[email]")) {

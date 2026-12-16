@@ -484,7 +484,7 @@ async function flushSentMarks() {
 async function queueSentMark(message) {
   const config = await readServiceConfig();
   if (!config?.serviceUrl || !config.apiToken) throw new Error("Configure your tracking service first.");
-  const subject = typeof message.subject === "string" ? message.subject.slice(0, 500) : "";
+  const subject = typeof message.subject === "string" ? message.subject.slice(0, 998) : "";
   const recipients = Array.isArray(message.recipients)
     ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
     : [];
@@ -562,7 +562,7 @@ async function handleServiceMessage(message) {
       if (config?.serviceUrl && !deliverySupported(config.serviceUrl)) {
         throw new Error("Local services cannot receive recipient tracking pixels. Use an HTTPS service to send tracked email.");
       }
-      const subject = typeof message.subject === "string" ? message.subject.slice(0, 500) : "";
+      const subject = typeof message.subject === "string" ? message.subject.slice(0, 998) : "";
       const recipients = Array.isArray(message.recipients)
         ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
         : [];

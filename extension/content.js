@@ -7,7 +7,7 @@
   const SCHEDULED_ROUTE = /^#scheduled(?:[/?]|$)/i;
   const SENT_SEARCH_ROUTE = /^#search\/(?:[^#]*?[\s+/])?in:sent(?:$|[\s+/?&])/i;
   const SCHEDULED_SEARCH_ROUTE = /^#search\/(?:[^#]*?[\s+/])?in:scheduled(?:$|[\s+/?&])/i;
-  const MAX_FIELD_LENGTH = 300;
+  const MAX_FIELD_LENGTH = 998;
   const MUTATION_DEBOUNCE_MS = 180;
 
   let observer;
