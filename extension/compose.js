@@ -5,7 +5,7 @@
   const SENT_MESSAGE = "SERVICE_SENT";
   const GET_SETTINGS_MESSAGE = "SERVICE_GET_SETTINGS";
   const UPDATE_SETTINGS_MESSAGE = "SERVICE_UPDATE_SETTINGS";
-      const OPEN_PANEL_MESSAGE = "SERVICE_OPEN_PANEL";
+  const OPEN_PANEL_MESSAGE = "SERVICE_OPEN_PANEL";
   const CONTROL_CLASS = "mail-view-compose-tracker";
   const PIXEL_CLASS = "mail-view-tracking-pixel";
   const PREPARE_DEBOUNCE_MS = 600;
