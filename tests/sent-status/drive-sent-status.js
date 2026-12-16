@@ -224,6 +224,29 @@ async function newPage(browser, scheme) {
       check('thread badges follow each message timestamp', threadBadges.map(b => b.checks).join(',') === 'single-gray,double-green,question' && threadBadges.every(b => b.afterTime && b.inHeader), JSON.stringify(threadBadges));
       check('thread badges sit before star actions', threadBadges.every(b => b.starAfter), JSON.stringify(threadBadges.map(b => b.starAfter)));
       await page.screenshot({path: path.join(OUT, 'thread-light.png'), fullPage: true});
+      await page.locator('.mail-view-own-thread-badge').nth(0).click();
+      await page.waitForFunction(() => document.querySelector('.mail-view-own-overlay .mail-view-own-stats'));
+      const firstDetail = await page.evaluate(() => {
+        const panel = document.querySelector('.mail-view-own-overlay');
+        const stats = panel ? Array.from(panel.querySelectorAll('.mail-view-own-stats span')).map(el => el.textContent.trim()) : [];
+        const timeline = panel ? Array.from(panel.querySelectorAll('.mail-view-own-timeline li')).map(el => el.textContent.replace(/\s+/g, ' ').trim()) : [];
+        return {stats, timeline};
+      });
+      check('first thread badge opens details for the self-send record', firstDetail.stats.join('|') === 'Unopened|0 opens|0 clicks' && firstDetail.timeline.join('|').includes('Sent'), JSON.stringify(firstDetail));
+      await page.click('.mail-view-own-close');
+      await page.waitForFunction(() => !document.querySelector('.mail-view-own-overlay'));
+      await page.locator('.mail-view-own-thread-badge').nth(1).click();
+      await page.waitForFunction(() => document.querySelector('.mail-view-own-overlay .mail-view-own-stats'));
+      const secondDetail = await page.evaluate(() => {
+        const panel = document.querySelector('.mail-view-own-overlay');
+        const stats = panel ? Array.from(panel.querySelectorAll('.mail-view-own-stats span')).map(el => el.textContent.trim()) : [];
+        return {stats};
+      });
+      check('second thread badge opens details for the earlier sent message', secondDetail.stats.join('|') === 'Opened 1x|1 opens|0 clicks', JSON.stringify(secondDetail));
+      await page.click('.mail-view-own-close');
+      await page.waitForFunction(() => !document.querySelector('.mail-view-own-overlay'));
+      const threadControlKinds = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.tagName));
+      check('only tracked thread badges are clickable controls', threadControlKinds.join(',') === 'BUTTON,BUTTON,SPAN', threadControlKinds.join(','));
       await page.evaluate(() => {
         const stamp = new Date().toISOString();
         for (const fn of window.__mvListeners) fn({type: 'SERVICE_OPEN_EVENT', event: {id: 'm11', openCount: 1, firstOpenAt: stamp, lastOpenAt: stamp, first: true}}, {}, () => {});
@@ -231,6 +254,16 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge')[0]?.dataset.checks === 'double-green');
       const threadCount = await page.evaluate(() => document.querySelectorAll('.mail-view-own-thread-badge').length);
       check('thread badge flips to double green without duplicates', threadCount === 3, 'count=' + threadCount);
+      await page.locator('.mail-view-own-thread-badge').nth(0).click();
+      await page.waitForFunction(() => document.querySelector('.mail-view-own-overlay .mail-view-own-stats'));
+      const firstAfterOpen = await page.evaluate(() => {
+        const panel = document.querySelector('.mail-view-own-overlay');
+        const stats = panel ? Array.from(panel.querySelectorAll('.mail-view-own-stats span')).map(el => el.textContent.trim()) : [];
+        return {stats};
+      });
+      check('thread details stay attached to the same message after an open event', firstAfterOpen.stats.join('|') === 'Opened 1x|1 opens|0 clicks', JSON.stringify(firstAfterOpen));
+      await page.click('.mail-view-own-close');
+      await page.waitForFunction(() => !document.querySelector('.mail-view-own-overlay'));
       await page.screenshot({path: path.join(OUT, 'thread-after-open.png'), fullPage: true});
       await ctx.close();
     }
