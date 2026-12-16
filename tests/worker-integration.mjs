@@ -1,8 +1,7 @@
 // Local Worker integration checks (not a unit test, needs a local server).
 // Run from worker/ after applying local migrations. Clear every table, not
-// just settings: the idempotency checks reuse fixed clientRequestId keys and
-// the calendar checks use fixed sent dates, so rows from an earlier run make
-// those checks fail on replayed records and doubled bucket counts.
+// just settings: the idempotency checks reuse fixed clientRequestId keys,
+// so rows from an earlier run make those checks fail on replayed records.
 //   npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --command "DELETE FROM clicks; DELETE FROM open_events; DELETE FROM notification_jobs; DELETE FROM links; DELETE FROM messages; DELETE FROM settings;"
 //   npx wrangler dev --local --port 8799 --var API_TOKEN:test-token-local --var ALERT_TO:owner@example.com
 // Then, in another shell: node tests/worker-integration.mjs
@@ -308,60 +307,12 @@ async function main() {
   await api('/api/messages/' + concMsg.id + '/sent', { method: 'POST', body: { scheduledAt: concSent } });
   console.log('CONC_ID ' + concMsg.id);
 
-  // Best Time calendar analytics: shape, Monday week start, and no past
-  // suggestions for the current week (offset 0 here means UTC days).
-  const slotMs = sg => { const parts = sg.date.split('-').map(Number); return Date.UTC(parts[0], parts[1] - 1, parts[2], sg.hour, 0, 0); };
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0');
-  check('calendar current week 200', r.status === 200 && r.json && Array.isArray(r.json.days) && r.json.days.length === 7, JSON.stringify(r.json).slice(0, 300));
-  check('calendar current week suggestions future', r.json.suggestions.length > 0 &&
-    r.json.suggestions.every(sg => slotMs(sg) > Date.now()), JSON.stringify(r.json.suggestions));
-  check('calendar weekStart is monday', r.json.days[0].weekday === 1, r.json.days[0].weekday);
-  check('calendar suggestion sources labeled', r.json.suggestions.every(sg => sg.source === 'history' || sg.source === 'fallback'), JSON.stringify(r.json.suggestions));
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-01-05');
-  check('calendar past week 200 with 7 days', r.status === 200 && r.json.days.length === 7 && r.json.weekStart === '2026-01-05', r.json.weekStart);
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-01-05&tz=America%2FNew_York');
-  check('calendar tz param resolves zone', r.status === 200 && r.json.timeZone === 'America/New_York', r.json && r.json.timeZone);
+  // Best Time was removed entirely by user direction: both former
+  // analytics endpoints now return 404 and serve no suggestion data.
   r = await api('/api/analytics/best-time?utcOffsetMinutes=0');
-  check('best-time suggestions future and labeled', r.status === 200 && r.json.suggestions.length === 3 &&
-    r.json.suggestions.every(sg => (sg.source === 'history' || sg.source === 'fallback') && slotMs(sg) > Date.now()), JSON.stringify(r.json.suggestions));
-
-  // Offset clamps, malformed date fallback, and IANA zone fallback.
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=99999');
-  check('calendar offset clamps to 840', r.status === 200 && r.json.utcOffsetMinutes === 840, r.json && r.json.utcOffsetMinutes);
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=-99999');
-  check('calendar offset clamps to -720', r.status === 200 && r.json.utcOffsetMinutes === -720, r.json && r.json.utcOffsetMinutes);
-  r = await api('/api/analytics/best-time?utcOffsetMinutes=90.9');
-  check('best-time offset truncates fraction', r.status === 200 && r.json.utcOffsetMinutes === 90, r.json && r.json.utcOffsetMinutes);
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-13-45');
-  check('calendar malformed date falls back to a monday week', r.status === 200 && r.json.days.length === 7 && r.json.days[0].weekday === 1 && r.json.weekStart === r.json.days[0].date, r.json && r.json.weekStart);
-  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&tz=Not%2FAZone');
-  check('calendar invalid tz param falls back to stored zone', r.status === 200 && r.json.timeZone === 'America/New_York', r.json && r.json.timeZone);
-
-  // DST bucketing: winter 14:00Z is 9:00 EST, summer 13:00Z is 9:00 EDT.
-  r = await api('/api/messages', { method: 'POST', body: { subject: 'DST winter', recipients: ['dst-winter@example.com'] } });
-  const dstWinter = r.json;
-  r = await api('/api/messages/' + dstWinter.id + '/sent', { method: 'POST', body: { scheduledAt: '2026-01-05T14:00:00Z' } });
-  check('dst winter sent mark accepted', r.status === 200, r.status);
-  r = await api('/api/messages', { method: 'POST', body: { subject: 'DST summer', recipients: ['dst-summer@example.com'] } });
-  const dstSummer = r.json;
-  r = await api('/api/messages/' + dstSummer.id + '/sent', { method: 'POST', body: { scheduledAt: '2026-07-06T13:00:00Z' } });
-  check('dst summer sent mark accepted', r.status === 200, r.status);
-  const calDayOf = (payload, ds) => payload.days.find(x => x.date === ds);
-  r = await api('/api/analytics/best-time-calendar?date=2026-01-05&tz=America%2FNew_York');
-  check('calendar buckets winter send at 9 EST', r.status === 200 && calDayOf(r.json, '2026-01-05') && calDayOf(r.json, '2026-01-05').sentCount === 1 && calDayOf(r.json, '2026-01-05').sentByHour[9] === 1 && calDayOf(r.json, '2026-01-05').sentByHour[14] === 0, JSON.stringify(calDayOf(r.json, '2026-01-05')));
-  r = await api('/api/analytics/best-time-calendar?date=2026-07-06&tz=America%2FNew_York');
-  check('calendar buckets summer send at 9 EDT', r.status === 200 && calDayOf(r.json, '2026-07-06') && calDayOf(r.json, '2026-07-06').sentCount === 1 && calDayOf(r.json, '2026-07-06').sentByHour[9] === 1 && calDayOf(r.json, '2026-07-06').sentByHour[13] === 0, JSON.stringify(calDayOf(r.json, '2026-07-06')));
-
-  // Fixed-offset path: with no stored zone, a fixed -300 offset puts the
-  // summer send at hour 8, which proves the zone path above is DST aware.
-  r = await api('/api/settings', { method: 'PUT', body: { timezone: '' } });
-  check('clear stored timezone accepted', r.status === 200 && r.json.settings.timezone === '', r.status);
-  r = await api('/api/analytics/best-time-calendar?date=2026-07-06&utcOffsetMinutes=-300');
-  check('calendar fixed offset buckets summer at 8', r.status === 200 && r.json.timeZone === null && calDayOf(r.json, '2026-07-06').sentByHour[8] === 1 && calDayOf(r.json, '2026-07-06').sentByHour[9] === 0, JSON.stringify(calDayOf(r.json, '2026-07-06')));
-  r = await api('/api/analytics/best-time-calendar?date=2026-01-05&utcOffsetMinutes=0');
-  check('calendar zero offset buckets winter at UTC hour', r.status === 200 && r.json.timeZone === null && calDayOf(r.json, '2026-01-05').sentByHour[14] === 1, JSON.stringify(calDayOf(r.json, '2026-01-05')));
-  r = await api('/api/settings', { method: 'PUT', body: { timezone: 'America/New_York' } });
-  check('restore stored timezone', r.status === 200 && r.json.settings.timezone === 'America/New_York', r.status);
+  check('best-time endpoint removed', r.status === 404, r.status);
+  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-01-05&tz=America%2FNew_York');
+  check('best-time calendar endpoint removed', r.status === 404, r.status);
 
   // Input validation: link schemes, credential URLs, scheduledAt bounds,
   // and detail payload must not expose ip_hash or user_agent.

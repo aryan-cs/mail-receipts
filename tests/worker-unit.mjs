@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, getCalendar, getBestTime, tokenEquals, isSelfViewRequest, getSettings } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, tokenEquals, isSelfViewRequest, getSettings } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -79,112 +79,6 @@ check('blank reminder no fabricated headers', !('headers' in remBlank), JSON.str
 const clickBlankThreaded = emailFor({ kind: 'click', subject: '', recipients: '["sam@example.com"]', clicked_at: '2026-01-15T15:04:00.000Z', click_url: 'https://example.com/x', rfc_message_id: '<orig@mail.example.com>', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('blank click threaded subject', clickBlankThreaded.subject === 'Re: (No subject)', clickBlankThreaded.subject);
 check('blank click threaded headers', clickBlankThreaded.headers && clickBlankThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(clickBlankThreaded.headers));
-
-// Best Time bucketing: with an IANA zone, historical opens bucket by the
-// zone rules at that instant (EST in January, EDT in July). The legacy
-// fixed-offset path keeps the old behavior when no zone is supplied.
-const calEnv = (opens, msgs) => ({ DB: { prepare(sql) { return { all: async () => ({ results: sql.includes('open_events') ? opens : msgs }) }; } } });
-const janCal = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.000Z' }], []), 0, '2026-01-05', 'America/New_York');
-check('calendar zone buckets winter open at 9am EST', janCal.bestCombos[0] && janCal.bestCombos[0].hour === 9 && janCal.bestCombos[0].weekday === 1, JSON.stringify(janCal.bestCombos[0]));
-check('calendar echoes resolved zone', janCal.timeZone === 'America/New_York', janCal.timeZone);
-const janLegacy = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.000Z' }], []), 0, '2026-01-05', null);
-check('calendar legacy offset buckets winter open at 14 UTC', janLegacy.bestCombos[0] && janLegacy.bestCombos[0].hour === 14 && janLegacy.timeZone === null, JSON.stringify(janLegacy.bestCombos[0]));
-const julCal = await getCalendar(calEnv([{ opened_at: '2026-07-06T14:30:00.000Z' }], []), 0, '2026-07-06', 'America/New_York');
-check('calendar zone buckets summer open at 10am EDT', julCal.bestCombos[0] && julCal.bestCombos[0].hour === 10 && julCal.bestCombos[0].weekday === 1, JSON.stringify(julCal.bestCombos[0]));
-
-// Best Time source selection: history requires at least 20 samples with a
-// repeated top combo; sparse or all-unique data stays labelled fallback,
-// and fallback opens stay null so nothing is presented as recorded history.
-const mondayOpens = n => Array.from({ length: n }, (_, i) => ({ opened_at: `2026-01-${String(5 + (i % 4) * 7).padStart(2, '0')}T09:00:00.000Z` }));
-const histBest = await getBestTime(calEnv(mondayOpens(25), []), 0, null);
-check('best-time dense history reported', histBest.source === 'history' && histBest.sampleSize === 25, JSON.stringify({ source: histBest.source, sampleSize: histBest.sampleSize }));
-check('best-time history suggestion is the monday 9am combo', histBest.suggestions[0] && histBest.suggestions[0].source === 'history' && histBest.suggestions[0].weekday === 1 && histBest.suggestions[0].hour === 9 && histBest.suggestions[0].opens === 25, JSON.stringify(histBest.suggestions[0]));
-check('best-time history suggestions stay in the future', Date.parse(histBest.suggestions[0].date + 'T09:00:00Z') > Date.now(), histBest.suggestions[0].date);
-check('best-time weekday and hour totals match sample', histBest.byWeekday.reduce((a, b) => a + b.count, 0) === 25 && histBest.byHour.reduce((a, b) => a + b.count, 0) === 25 && histBest.byHour[9].count === 25);
-const sparseBest = await getBestTime(calEnv(mondayOpens(3), []), 0, null);
-check('best-time sparse data stays fallback', sparseBest.source === 'fallback' && sparseBest.sampleSize === 3 && sparseBest.suggestions.length === 3 && sparseBest.suggestions.every(sg => sg.source === 'fallback' && sg.opens === null), JSON.stringify(sparseBest.suggestions));
-const uniqueOpens = [...Array.from({ length: 24 }, (_, h) => ({ opened_at: `2026-01-05T${String(h).padStart(2, '0')}:00:00.000Z` })), { opened_at: '2026-01-06T00:00:00.000Z' }];
-const uniqueBest = await getBestTime(calEnv(uniqueOpens, []), 0, null);
-check('best-time all-unique combos stay fallback', uniqueBest.source === 'fallback' && uniqueBest.sampleSize === 25 && uniqueBest.suggestions.every(sg => sg.source === 'fallback'), uniqueBest.source);
-const histCal = await getCalendar(calEnv(mondayOpens(25), []), 0, '2026-01-05', null);
-check('calendar dense history suggestion', histCal.source === 'history' && histCal.suggestions[0] && histCal.suggestions[0].date === '2026-01-05' && histCal.suggestions[0].hour === 9 && histCal.suggestions[0].opens === 25 && histCal.suggestions[0].source === 'history', JSON.stringify(histCal.suggestions[0]));
-const sparseCal = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.000Z' }], []), 0, '2026-01-05', null);
-check('calendar sparse data stays fallback', sparseCal.source === 'fallback' && sparseCal.suggestions.length > 0 && sparseCal.suggestions.every(sg => sg.source === 'fallback' && sg.opens === null), JSON.stringify(sparseCal.suggestions));
-
-// Database failures degrade to empty fallback data instead of throwing.
-const throwEnv = { DB: { prepare() { throw new Error('db down'); } } };
-const failedBest = await getBestTime(throwEnv, 0, null);
-check('best-time DB failure falls back empty', failedBest.sampleSize === 0 && failedBest.source === 'fallback' && failedBest.suggestions.length === 3 && failedBest.byHour.every(h => h.count === 0), String(failedBest.sampleSize));
-const failedCal = await getCalendar(throwEnv, 0, '2026-01-05', null);
-check('calendar DB failure returns an empty week', failedCal.days.length === 7 && failedCal.days.every(d => d.sentCount === 0 && d.openCount === 0 && d.scheduledCount === 0), failedCal.weekStart);
-
-// Current-week past-slot checks must use the IANA zone when one is known:
-// at 13:30Z on Monday 2026-01-05 it is 8:30 EST, so the 9am zone slot is
-// still in the future, while the legacy zero-offset path treats 9am UTC
-// as already past and moves on to Tuesday.
-const realDateNow = Date.now;
-try {
-  Date.now = () => Date.parse('2026-01-05T13:30:00.000Z');
-  const zoneNowCal = await getCalendar(calEnv([], []), 0, '2026-01-05', 'America/New_York');
-  check('calendar zone current-week slot uses zone time', zoneNowCal.suggestions[0] && zoneNowCal.suggestions[0].date === '2026-01-05' && zoneNowCal.suggestions[0].hour === 9 && zoneNowCal.suggestions[0].source === 'fallback', JSON.stringify(zoneNowCal.suggestions[0]));
-  const legacyNowCal = await getCalendar(calEnv([], []), 0, '2026-01-05', null);
-  check('calendar legacy current-week slot uses fixed offset', legacyNowCal.suggestions[0] && legacyNowCal.suggestions[0].date === '2026-01-06' && legacyNowCal.suggestions[0].hour === 9, JSON.stringify(legacyNowCal.suggestions[0]));
-} finally {
-  Date.now = realDateNow;
-}
-
-// getBestTime must apply the same zone to its future-slot test that it
-// used to bucket opens. At 13:00Z on Monday 2026-01-05 it is 8:00 EST, so
-// a dense Monday 9am history still suggests today in zone mode; the old
-// fixed-offset future test would have skipped to next Monday.
-const mondayZoneOpens = Array.from({ length: 25 }, (_, i) => ({ opened_at: `2026-01-${String(5 + (i % 4) * 7).padStart(2, '0')}T14:00:00.000Z` }));
-try {
-  Date.now = () => Date.parse('2026-01-05T13:00:00.000Z');
-  const zoneBest = await getBestTime(calEnv(mondayZoneOpens, []), 0, 'America/New_York');
-  check('best-time zone future slot uses zone time', zoneBest.source === 'history' && zoneBest.suggestions[0] && zoneBest.suggestions[0].date === '2026-01-05' && zoneBest.suggestions[0].weekday === 1 && zoneBest.suggestions[0].hour === 9 && zoneBest.suggestions[0].opens === 25, JSON.stringify(zoneBest.suggestions[0]));
-} finally {
-  Date.now = realDateNow;
-}
-
-// Spring-forward gap: on 2026-03-08 America/New_York jumps from 1:59 AM
-// EST straight to 3:00 AM EDT, so a 2:00 AM slot does not exist that day.
-// The slot instant must settle on the first valid time after the gap
-// (3:00 AM EDT, 07:00Z), not oscillate back to 1:00 AM EST (06:00Z). At
-// 06:15Z (1:15 AM EST) the old math treated the slot as already past and
-// pushed the suggestion a week out; the fixed math still offers Mar 8.
-const sunday2amOpens = Array.from({ length: 25 }, (_, i) => ({ opened_at: `${['2026-01-04', '2026-01-11', '2026-01-18', '2026-01-25', '2026-02-01', '2026-02-08', '2026-02-15', '2026-02-22', '2026-03-01'][i % 9]}T07:00:00.000Z` }));
-try {
-  Date.now = () => Date.parse('2026-03-08T06:15:00.000Z');
-  const gapBest = await getBestTime(calEnv(sunday2amOpens, []), 0, 'America/New_York');
-  check('best-time spring-forward gap slot stays today', gapBest.source === 'history' && gapBest.suggestions[0] && gapBest.suggestions[0].date === '2026-03-08' && gapBest.suggestions[0].weekday === 0 && gapBest.suggestions[0].hour === 2 && gapBest.suggestions[0].opens === 25, JSON.stringify(gapBest.suggestions[0]));
-  const gapCal = await getCalendar(calEnv(sunday2amOpens, []), 0, '2026-03-08', 'America/New_York');
-  check('calendar spring-forward gap slot not past', gapCal.source === 'history' && gapCal.suggestions[0] && gapCal.suggestions[0].date === '2026-03-08' && gapCal.suggestions[0].hour === 2 && gapCal.suggestions[0].source === 'history', JSON.stringify(gapCal.suggestions[0]));
-} finally {
-  Date.now = realDateNow;
-}
-
-// An impossible calendar date such as 2026-02-30 must fall back to the
-// current week. Date parsing alone rolls it into March, so the week start
-// is validated by round-tripping the year, month, and day components.
-try {
-  Date.now = () => Date.parse('2026-01-05T13:00:00.000Z');
-  const badDateCal = await getCalendar(calEnv([], []), 0, '2026-02-30', 'America/New_York');
-  check('calendar impossible date falls back to current week', badDateCal.weekStart === '2026-01-05', badDateCal.weekStart);
-} finally {
-  Date.now = realDateNow;
-}
-
-// When dense history exists but every history slot in the displayed
-// current week has already passed, the calendar falls back to weekday
-// 9am slots. The reported source must then say fallback, matching
-// getBestTime: a fallback suggestion must never be labelled history.
-try {
-  Date.now = () => Date.parse('2026-01-08T15:00:00.000Z');
-  const lateWeekCal = await getCalendar(calEnv(mondayOpens(25), []), 0, '', null);
-  check('calendar passed history slots fall back honestly', lateWeekCal.source === 'fallback' && lateWeekCal.suggestions.length > 0 && lateWeekCal.suggestions.every(sg => sg.source === 'fallback' && sg.opens === null), JSON.stringify({ source: lateWeekCal.source, suggestions: lateWeekCal.suggestions }));
-} finally {
-  Date.now = realDateNow;
-}
 
 // Token comparison: exact matches pass, everything else fails closed.
 check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
