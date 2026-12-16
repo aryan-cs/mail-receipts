@@ -323,6 +323,23 @@ async function newPage(browser, scheme) {
     }
     {
       const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-collapsed: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        // Collapsed message: header stays visible, body is hidden.
+        const bodies = document.querySelectorAll('.adn .a3s');
+        if (bodies[1]) bodies[1].style.display = 'none';
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const collapsed = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks));
+      check('thread collapsed message still matches its record', collapsed.join(',') === 'single-gray,double-green,question', collapsed.join(','));
+      await page.screenshot({path: path.join(OUT, 'thread-collapsed-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
       page.on('pageerror', e => errors.push('scheduled-search: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-scheduled-status.html') + '#search/in%3Ascheduled');
       await page.addScriptTag({path: CONTENT});

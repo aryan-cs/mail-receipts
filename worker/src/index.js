@@ -719,9 +719,13 @@ export default {
       return row ? json({ id, sentAt: row.sent_at, rfcMessageId: row.rfc_message_id || null }) : json({ error: 'Not found' }, 404);
     }
     if (request.method === 'GET' && url.pathname === '/api/messages') {
-      const rawLimit = Number(url.searchParams.get('limit'));
+      // Number(null) is 0, so a missing parameter must become NaN first
+      // or the default limit silently turns into 1.
+      const rawLimitParam = url.searchParams.get('limit');
+      const rawLimit = rawLimitParam === null ? NaN : Number(rawLimitParam);
       const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(1000, Math.trunc(rawLimit))) : 1000;
-      const rawOffset = Number(url.searchParams.get('offset'));
+      const rawOffsetParam = url.searchParams.get('offset');
+      const rawOffset = rawOffsetParam === null ? NaN : Number(rawOffsetParam);
       const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.min(1000000, Math.trunc(rawOffset))) : 0;
       const result = await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM clicks c
         WHERE c.message_id = m.id) AS click_count FROM messages m
