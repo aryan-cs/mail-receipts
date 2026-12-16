@@ -293,6 +293,36 @@ async function newPage(browser, scheme) {
     }
     {
       const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-realworld: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#search/in%3Asent/QgrcFixture123');
+      await page.evaluate(() => {
+        // Real-header shape from the user screenshot: a stray panel heading
+        // before the message area, a full-month-name title with a bare
+        // relative timestamp, a text-only "to Name" recipient on the first
+        // message and a recipient rendered as .gD on the second.
+        const stray = document.createElement('h2');
+        stray.textContent = 'Quick settings';
+        document.body.insertBefore(stray, document.body.firstChild);
+        const stamps = document.querySelectorAll('span.g3');
+        if (stamps[0]) {
+          stamps[0].setAttribute('title', 'Tuesday, December 15, 2026 at 7:15 PM');
+          stamps[0].textContent = '7:15 PM (41 minutes ago)';
+        }
+        const firstEmailSpan = document.querySelector('.adn .g2 span[email]');
+        if (firstEmailSpan) firstEmailSpan.remove();
+        const secondEmailSpan = document.querySelectorAll('.adn .g2 span[email]')[0];
+        if (secondEmailSpan) secondEmailSpan.className = 'gD';
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const realworld = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks));
+      check('thread realworld header variants still match records', realworld.join(',') === 'single-gray,double-green,question', realworld.join(','));
+      await page.screenshot({path: path.join(OUT, 'thread-realworld-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
       page.on('pageerror', e => errors.push('scheduled-search: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-scheduled-status.html') + '#search/in%3Ascheduled');
       await page.addScriptTag({path: CONTENT});

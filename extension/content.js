@@ -538,9 +538,57 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     }
     // Scheduled rows are labelled "Scheduled", and Date.parse invents a
     // January date for text like "Scheduled, 2026". Only real date text
-    // (a month name or a numeric day/month) counts as a row date.
-    if (!/\b(jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)\b/i.test(value) &&
-        !/\b\d{1,2}[\/-]\d{1,2}/.test(value)) return NaN;
+    // (a month name or a numeric day/month) counts as a row date. Full
+    // month names count too: Gmail thread titles read "Tuesday, December
+    // 15, 2026 at 7:15 PM", which the abbreviated-month gate rejected.
+    const monthWord = /(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b/i;
+    if (!monthWord.test(value) && !/\b\d{1,2}[\/-]\d{1,2}/.test(value)) return NaN;
+    // Manual month-name parse. Several real Gmail title formats (full
+    // month name, "at" separator, weekday prefix) are rejected by
+    // Date.parse, and bare-time fallbacks lose the day. Extract the
+    // month, the neighbouring day number, an optional year, and an
+    // optional time directly instead.
+    const monthMatch = value.match(monthWord);
+    if (monthMatch) {
+      const MONTH_INDEX = {jan: 0, january: 0, feb: 1, february: 1, mar: 2, march: 2, apr: 3, april: 3, may: 4, jun: 5, june: 5, jul: 6, july: 6, aug: 7, august: 7, sep: 8, sept: 8, september: 8, oct: 9, october: 9, nov: 10, november: 10, dec: 11, december: 11};
+      const monthIndex = MONTH_INDEX[monthMatch[1].toLowerCase()];
+      const beforeMonth = value.slice(0, monthMatch.index);
+      const afterMonth = value.slice(monthMatch.index + monthMatch[1].length);
+      const dayMatch = afterMonth.match(/^\D{0,4}(\d{1,2})\b/) || beforeMonth.match(/(\d{1,2})\D{0,4}$/);
+      if (dayMatch) {
+        const day = Number(dayMatch[1]);
+        let hours = 0, minutes = 0, seconds = 0;
+        const meridiemMatch = value.match(/(\d{1,2})(?::(\d{2}))?(?::(\d{2}))?\s*([ap]\.?m\.?)\b/i);
+        const clockMatch = meridiemMatch || value.match(/\b(\d{1,2}):(\d{2})(?::(\d{2}))?\b/);
+        if (clockMatch) {
+          hours = Number(clockMatch[1]);
+          minutes = Number(clockMatch[2] || 0);
+          seconds = Number(clockMatch[3] || 0);
+          const meridiem = String(clockMatch[4] || "").toLowerCase().replace(/\./g, "");
+          if (meridiem === "pm" && hours < 12) hours += 12;
+          if (meridiem === "am" && hours === 12) hours = 0;
+        }
+        const yearMatch = value.match(/\b(\d{4})\b/);
+        const build = (yr) => {
+          const d = new Date(yr, monthIndex, day, hours, minutes, seconds, 0);
+          return d.getMonth() === monthIndex && d.getDate() === day ? d.getTime() : NaN;
+        };
+        if (yearMatch) {
+          const built = build(Number(yearMatch[1]));
+          if (Number.isFinite(built)) return built;
+        } else {
+          const nowYear = new Date(nowMs).getFullYear();
+          let bestManual = NaN, bestManualDelta = Infinity;
+          for (const candYear of [nowYear - 1, nowYear, nowYear + 1]) {
+            const built = build(candYear);
+            if (!Number.isFinite(built)) continue;
+            const delta = Math.abs(built - nowMs);
+            if (delta < bestManualDelta) { bestManualDelta = delta; bestManual = built; }
+          }
+          if (Number.isFinite(bestManual)) return bestManual;
+        }
+      }
+    }
     if (/\b\d{4}\b/.test(value)) {
       const ms = Date.parse(value);
       return Number.isFinite(ms) ? ms : NaN;
@@ -983,13 +1031,62 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return out;
   }
 
+  // Fail-safe for opened threads only: when date-based assignment found
+  // nothing (for example a header date format Gmail changed), a record
+  // may still claim the message if it is the ONLY record passing subject
+  // plus recipient evidence. Several candidates stay untracked.
+  function uniqueThreadRecord(descriptor, kind, nowMs) {
+    try {
+      const needle = rowSubjectNeedle(descriptor.subject);
+      const tokens = ownEmailTokens(descriptor.recipient);
+      const recipientText = String(descriptor.recipient || "").toLowerCase();
+      if (!tokens.size && !recipientText.trim()) return null;
+      const matches = [];
+      for (const record of ownRows) {
+        if (!record || typeof record !== "object") continue;
+        const meta = ownRecordMeta(record);
+        if (meta.subject !== needle) continue;
+        const sentMs = meta.sentMs;
+        if (kind === "sent") {
+          if (Number.isFinite(sentMs)) { if (sentMs > nowMs) continue; }
+          else if (!Number.isFinite(meta.createdMs) || meta.createdMs > nowMs + 5 * 60 * 1000) continue;
+        } else if (kind === "scheduled") {
+          if (Number.isFinite(sentMs) && sentMs <= nowMs) continue;
+          if (!Number.isFinite(sentMs) && (!Number.isFinite(meta.createdMs) || meta.createdMs > nowMs + 5 * 60 * 1000)) continue;
+        }
+        let evidence = false;
+        const recipients = Array.isArray(record.recipients) ? record.recipients : [];
+        for (const item of recipients) {
+          if (typeof item !== "string" || !item.trim()) continue;
+          const itemText = item.trim().toLowerCase();
+          const itemTokens = ownEmailTokens(itemText);
+          if (tokens.size && [...itemTokens].some(token => tokens.has(token))) evidence = true;
+          else if (recipientText && recipientText.includes(itemText)) evidence = true;
+          else if (!tokens.size && recipientText && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(itemText)) {
+            const localpart = itemText.split("@")[0];
+            for (const cand of [localpart, ...localpart.split(/[._%+-]+/)]) {
+              if (!cand || cand.length < 3) continue;
+              if (new RegExp("(^|[^a-z0-9._%+-])" + escapeRegExp(cand) + "([^a-z0-9._%+-]|$)").test(recipientText)) { evidence = true; break; }
+            }
+          }
+          if (evidence) break;
+        }
+        if (evidence) matches.push(record);
+      }
+      return matches.length === 1 ? matches[0] : null;
+    } catch (_) { return null; }
+  }
+
   function renderOwnThreadBadges(kind) {
     try {
       const main = document.querySelector('[role="main"]');
       if (!main) return;
       const containers = ownThreadContainers(main);
       if (!containers.length) return;
-      const threadSubject = (document.querySelector("h2")?.textContent || "").trim() || (main.querySelector("[data-subject]")?.textContent || "").trim();
+      // Scope the subject to the message area. The first h2 in the whole
+      // document can belong to a settings or side panel, which silently
+      // mismatched every thread badge while list rows still matched.
+      const threadSubject = visibleText(main, ["h2", "[data-subject]"]) || (document.querySelector("h2")?.textContent || "").trim();
       const nowMs = Date.now();
       const descriptors = containers.map(container => {
         const timeEl = container.querySelector("span.g3");
@@ -998,26 +1095,46 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         // and a full date in the other.
         let dateText = "";
         if (timeEl) {
-          const candidates = [(timeEl.getAttribute("title") || "").trim(), (timeEl.textContent || "").trim()];
+          const candidates = [(timeEl.getAttribute("title") || "").trim(), (timeEl.getAttribute("aria-label") || "").trim(), (timeEl.textContent || "").trim()];
           dateText = candidates.find(candidate => Number.isFinite(parseOwnRowDate(candidate, nowMs))) || candidates.find(Boolean) || "";
         }
+        // The first .gD element in a message header is the sender. Every
+        // other address element is recipient evidence, including a
+        // recipient rendered as .gD in some Gmail builds. The sender
+        // address is also dropped from non-.gD elements so it cannot
+        // disable the display-name fallback on normal sent mail; a
+        // self-addressed send still matches through its "to <name>" text.
+        const senderEl = container.querySelector("span.gD") || container.querySelector("[email]");
+        const senderEmail = senderEl ? (senderEl.getAttribute("email") || "").trim().toLowerCase() : "";
         const recipientParts = [];
         const seenAttr = new Set();
         for (const el of container.querySelectorAll("[email]")) {
-          if (el.classList.contains("gD")) continue;
+          if (el === senderEl) continue;
           const val = (el.getAttribute("email") || "").trim();
-          if (val && !seenAttr.has(val.toLowerCase())) { seenAttr.add(val.toLowerCase()); recipientParts.push(val); }
+          if (!val) continue;
+          const key = val.toLowerCase();
+          if (key === senderEmail || seenAttr.has(key)) continue;
+          seenAttr.add(key);
+          recipientParts.push(val);
         }
         const textParts = [];
-        for (const el of container.querySelectorAll(".g2, .yW")) {
+        const seenText = new Set();
+        for (const el of container.querySelectorAll(".g2, .yW, .gD")) {
+          if (el === senderEl) continue;
           const txt = (el.textContent || "").trim();
-          if (txt) textParts.push(txt);
+          if (txt && !seenText.has(txt.toLowerCase())) { seenText.add(txt.toLowerCase()); textParts.push(txt); }
         }
         return {key: container, subject: threadSubject, recipient: (recipientParts.join(" ") + " " + textParts.join(" ")).trim(), dateText};
       });
       const assigned = assignFromDescriptors(descriptors, kind, nowMs);
+      const usedThreadRecords = new Set();
+      for (const record of assigned.values()) { if (record) usedThreadRecords.add(record); }
       descriptors.forEach((descriptor, index) => {
-        const record = assigned.get(descriptor.key) || null;
+        let record = assigned.get(descriptor.key) || null;
+        if (!record) {
+          const fallback = uniqueThreadRecord(descriptor, kind, nowMs);
+          if (fallback && !usedThreadRecords.has(fallback)) { record = fallback; usedThreadRecords.add(fallback); }
+        }
         let badgeInfo;
         if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
         else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
