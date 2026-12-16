@@ -47,5 +47,15 @@
       ],
       "run_at": "document_idle"
     }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "gmail-send-observer.js"
+      ],
+      "matches": [
+        "https://mail.google.com/*"
+      ]
+    }
   ]
 }
