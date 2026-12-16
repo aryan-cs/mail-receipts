@@ -598,13 +598,13 @@ async function deliverDue(env, onlyId = null) {
     if (!job) continue;
     if ((String(job.kind).startsWith('reminder') && (job.first_open_at || Number(job.click_count || 0) > 0)) || !job.message_sent_at) {
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
-        WHERE id = ? AND status = 'processing'`).bind(job.id).run();
+        WHERE id = ? AND status = 'processing' AND locked_until = ?`).bind(job.id, lease).run();
       continue;
     }
     if (job.uncertain_since && Date.now() - Date.parse(job.uncertain_since) >= 23 * 60 * 60_000) {
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'failed', locked_until = NULL,
         last_error = 'Provider outcome uncertain beyond idempotency window; inspect Resend before retrying'
-        WHERE id = ?`).bind(job.id).run();
+        WHERE id = ? AND locked_until = ?`).bind(job.id, lease).run();
       continue;
     }
     if (String(job.kind).startsWith('reminder')) {
@@ -615,15 +615,16 @@ async function deliverDue(env, onlyId = null) {
         FROM notification_jobs j JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(job.id).first();
       if (engaged && (engaged.first_open_at || Number(engaged.click_count || 0) > 0)) {
         await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
-          WHERE id = ? AND status = 'processing'`).bind(job.id).run();
+          WHERE id = ? AND status = 'processing' AND locked_until = ?`).bind(job.id, lease).run();
         continue;
       }
     }
     try {
       const providerId = await sendResend(env, job, settings);
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'sent', sent_at = ?,
-        provider_id = ?, locked_until = NULL, last_error = NULL, uncertain_since = NULL WHERE id = ?`)
-        .bind(now(), providerId, job.id).run();
+        provider_id = ?, locked_until = NULL, last_error = NULL, uncertain_since = NULL
+        WHERE id = ? AND locked_until = ?`)
+        .bind(now(), providerId, job.id, lease).run();
     } catch (error) {
       const failed = job.attempts >= MAX_ATTEMPTS;
       const waitMinutes = Math.min(60, 2 ** Math.min(job.attempts, 6));
@@ -631,9 +632,9 @@ async function deliverDue(env, onlyId = null) {
       const definitiveFirstFailure = error instanceof DeliveryError && !error.ambiguous && !candidate.uncertain_since;
       await env.DB.prepare(`UPDATE notification_jobs SET status = ?, next_attempt_at = ?,
         locked_until = NULL, last_error = ?, uncertain_since = CASE WHEN ? THEN NULL ELSE uncertain_since END
-        WHERE id = ?`)
+        WHERE id = ? AND locked_until = ?`)
         .bind(failed ? 'failed' : 'pending', retryAt, String(error).slice(0, 500),
-          definitiveFirstFailure ? 1 : 0, job.id).run();
+          definitiveFirstFailure ? 1 : 0, job.id, lease).run();
     }
   }
 }
