@@ -1403,7 +1403,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       current.searchParams.set('permmsgid', permMsgId);
       const response = await fetch(current.toString(), { credentials: 'include' });
       if (!response || !response.ok) return null;
-      const text = await response.text();
+      const text = (await response.text())
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;/gi, "'")
+        .replace(/&amp;/gi, '&');
       const match = text.match(/^message-id:\s*(<[^>\r\n]+>)/im);
       return match ? match[1] : null;
     } catch (_) {

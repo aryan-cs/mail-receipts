@@ -67,7 +67,12 @@
 
 
   function extractRfcMessageId(text) {
-    const value = String(text || "");
+    const value = String(text || "")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&amp;/gi, '&');
     const direct = value.match(/message-id[^A-Za-z0-9@<]*<?([^<>\s"']+@[^<>\s"']+)>?/i);
     const jsonish = value.match(/rfc822msgid["']?\s*[:=]\s*["'](<[^>\r\n]+>)["']/i);
     const picked = (direct && direct[1]) || (jsonish && jsonish[1]) || "";

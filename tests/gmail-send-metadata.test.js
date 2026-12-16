@@ -14,6 +14,7 @@ function check(name, cond, extra) {
 check('extract direct Message-ID header', extractRfcMessageId('Message-ID: <abc@example.com>') === '<abc@example.com>', extractRfcMessageId('Message-ID: <abc@example.com>'));
 check('extract bare Message-ID token', extractRfcMessageId('foo message-id="abc@example.com" bar') === '<abc@example.com>', extractRfcMessageId('foo message-id="abc@example.com" bar'));
 check('extract jsonish rfc822msgid', extractRfcMessageId('{"rfc822msgid":"<xyz@example.com>"}') === '<xyz@example.com>', extractRfcMessageId('{"rfc822msgid":"<xyz@example.com>"}'));
+check('extract html-escaped Message-ID', extractRfcMessageId('Message-ID: &lt;abc@example.com&gt;') === '<abc@example.com>', extractRfcMessageId('Message-ID: &lt;abc@example.com&gt;'));
 check('extract permmsgid token', extractPermMsgId('blah permmsgid=msg-f:12345 more') === 'msg-f:12345', extractPermMsgId('blah permmsgid=msg-f:12345 more'));
 check('extract msg-a token', extractPermMsgId('msg-a:r-123_456') === 'msg-a:r-123_456', extractPermMsgId('msg-a:r-123_456'));
 check('extract ik query param', extractGmailIkFromUrl('https://mail.google.com/mail/u/0/?ik=680d87edf6&view=om') === '680d87edf6', extractGmailIkFromUrl('https://mail.google.com/mail/u/0/?ik=680d87edf6&view=om'));
