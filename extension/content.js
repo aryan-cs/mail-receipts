@@ -1490,16 +1490,21 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
         return directUrl;
       }
-      const menuItems = Array.from(document.querySelectorAll('[role="menuitem"], [aria-label="Show original"], [data-tooltip*="Show original"]'));
-      const showOriginal = menuItems.find(el => /show original/i.test((el.getAttribute && el.getAttribute('aria-label') || '') + ' ' + (el.textContent || '')));
+      const menuItems = Array.from(document.querySelectorAll('a, button, div, span, [role="menuitem"], [aria-label], [data-tooltip]'));
+      const showOriginal = menuItems.find(el => {
+        if (!el || !el.getClientRects || !el.getClientRects().length) return false;
+        const label = ((el.getAttribute && el.getAttribute('aria-label')) || '') + ' ' + ((el.getAttribute && el.getAttribute('data-tooltip')) || '') + ' ' + (el.textContent || '');
+        return /show original/i.test(label);
+      });
       if (!showOriginal) {
         try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
         return null;
       }
-      const inlineUrl = extractGmailOriginalUrl(showOriginal.outerHTML || '');
+      const clickTarget = showOriginal.closest && (showOriginal.closest('button,[role="menuitem"],[jsaction]') || showOriginal) || showOriginal;
+      const inlineUrl = extractGmailOriginalUrl((showOriginal.outerHTML || '') + '\n' + (clickTarget.outerHTML || ''));
       if (inlineUrl) return inlineUrl;
       const capturePromise = chrome.runtime.sendMessage({ type: 'SERVICE_CAPTURE_ORIGINAL_URL' }).catch(() => null);
-      showOriginal.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+      clickTarget.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
       const captured = await capturePromise;
       return captured && typeof captured.url === 'string' ? captured.url : null;
     } catch (_) {
