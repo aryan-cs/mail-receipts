@@ -1364,11 +1364,41 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return null;
   }
 
+  function extractGmailIkFromUrl(raw) {
+    const value = String(raw || '');
+    const direct = value.match(/[?&]ik=([a-z0-9]+)/i);
+    if (direct) return direct[1];
+    const token = value.match(/[?&]token=([^&#]+)/i);
+    if (!token) return null;
+    let decoded = token[1];
+    try { decoded = decodeURIComponent(decoded); } catch (_) {}
+    const match = decoded.match(/^\["cftp","([a-z0-9]+)"/i);
+    return match ? match[1] : null;
+  }
+
+  function gmailIkValue() {
+    try {
+      const urls = [window.location.href];
+      if (typeof performance !== 'undefined' && performance.getEntriesByType) {
+        for (const entry of performance.getEntriesByType('resource')) {
+          if (entry && entry.name) urls.push(entry.name);
+        }
+      }
+      for (const url of urls) {
+        const ik = extractGmailIkFromUrl(url);
+        if (ik) return ik;
+      }
+    } catch (_) {}
+    return null;
+  }
+
   async function fetchRfcMessageIdFromGmail(container) {
     try {
       const permMsgId = gmailPermMsgIdFor(container);
       if (!permMsgId) return null;
       const current = new URL(window.location.href);
+      const ik = gmailIkValue();
+      if (ik) current.searchParams.set('ik', ik);
       current.searchParams.set('view', 'om');
       current.searchParams.set('permmsgid', permMsgId);
       const response = await fetch(current.toString(), { credentials: 'include' });

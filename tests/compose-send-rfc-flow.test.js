@@ -31,9 +31,9 @@ const helpers = new Function(
   'fetch',
   'messageRuntime',
   'SENT_MESSAGE',
-  `const pendingRfcCaptures = [];\n${fnSrc}\nreturn { extractRfcMessageId, extractPermMsgId, prunePendingRfcCaptures, queuePendingRfcCapture, cancelPendingRfcCapture, nextPendingRfcCapture, fetchRfcMessageIdFromPermMsgId, applyGmailSendMetadata, pendingRfcCaptures };`
+  `const pendingRfcCaptures = [];\nconst performance = window.performance;\n${fnSrc}\nreturn { extractRfcMessageId, extractPermMsgId, extractGmailIkFromUrl, prunePendingRfcCaptures, queuePendingRfcCapture, cancelPendingRfcCapture, nextPendingRfcCapture, fetchRfcMessageIdFromPermMsgId, applyGmailSendMetadata, pendingRfcCaptures };`
 )(
-  { location: { href: 'https://mail.google.com/mail/u/0/#inbox' } },
+  { location: { href: 'https://mail.google.com/mail/u/0/#inbox' }, performance: { getEntriesByType: () => [{ name: 'https://mail.google.com/mail/u/0/data?token=%5B%22cftp%22,%22680d87edf6%22,%22gmail.build%22%5D' }] } },
   doc,
   async (url) => {
     fetchCalls.push(String(url));
@@ -67,7 +67,7 @@ check('queue sets watcher deadline', !!doc.documentElement.getAttribute('data-ma
 
   helpers.queuePendingRfcCapture({ id: 'm2', subject: 'World', recipients: ['b@example.com'] });
   await helpers.applyGmailSendMetadata({ text: 'permmsgid=msg-f:12345' });
-  check('permmsgid fetches original view', fetchCalls.length === 1 && /view=om/.test(fetchCalls[0]) && /permmsgid=msg-f%3A12345|permmsgid=msg-f:12345/.test(fetchCalls[0]), fetchCalls);
+  check('permmsgid fetches original view with ik', fetchCalls.length === 1 && /view=om/.test(fetchCalls[0]) && /permmsgid=msg-f%3A12345|permmsgid=msg-f:12345/.test(fetchCalls[0]) && /ik=680d87edf6/.test(fetchCalls[0]), fetchCalls);
   check('fetched RFC metadata sends sent mark', sentCalls.length === 2 && sentCalls[1].payload.rfcMessageId === '<from-original-view@example.com>', sentCalls[1]);
 
   helpers.queuePendingRfcCapture({ id: 'm3', subject: 'Undo', recipients: ['c@example.com'] });
