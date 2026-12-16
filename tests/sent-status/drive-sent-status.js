@@ -131,7 +131,7 @@ async function newPage(browser, scheme) {
       await page.waitForTimeout(350);
       const hoverGreenFill = await fillAt(0);
       const hoverGreenChecks = (await badges(page))[0].checks;
-      check('hover deepens double green instead of swapping glyph', hoverGreenChecks === 'double-green' && hoverGreenFill === 'rgb(13, 101, 45)', hoverGreenChecks + ' fill=' + hoverGreenFill);
+      check('hover brightens double green instead of swapping glyph', hoverGreenChecks === 'double-green' && hoverGreenFill === 'rgb(19, 115, 51)', hoverGreenChecks + ' fill=' + hoverGreenFill);
       try { await page.locator('tr.zA').nth(4).locator('.yW').hover({timeout: 5000}); } catch (_) {}
       await page.waitForTimeout(350);
       const hoverMutedFill = await fillAt(4);
@@ -271,7 +271,7 @@ async function newPage(browser, scheme) {
         const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
         return pth ? getComputedStyle(pth).fill : '';
       });
-      check('opened thread double green is vivid', bareThread[1].checks === 'double-green' && threadGreenFill === 'rgb(13, 101, 45)', JSON.stringify(bareThread[1]) + ' fill=' + threadGreenFill);
+      check('opened thread double green is vivid', bareThread[1].checks === 'double-green' && threadGreenFill === 'rgb(19, 115, 51)', JSON.stringify(bareThread[1]) + ' fill=' + threadGreenFill);
       const threadGray = await page.evaluate(() => {
         const badges = document.querySelectorAll('.mail-view-own-thread-badge');
         const mutedPath = badges[0] ? badges[0].querySelector('svg.mail-view-own-check path') : null;

@@ -29,8 +29,8 @@
   --mv-error-container: #f9dedc;
   --mv-on-error-container: #410e0b;
   --mv-halo: rgba(26,115,232,.55);
-  --mv-green: #137333;
-  --mv-green-hover: #0d652d;
+  --mv-green: #0d652d;
+  --mv-green-hover: #137333;
   --mv-on-mute-hover: #3c4043;
   --mv-r-pill: 999px;
   --mv-r-box: 28px;
@@ -93,7 +93,7 @@
     --mv-on-error-container: #ffdad6;
     --mv-halo: rgba(168,199,250,.65);
     --mv-green: #81c995;
-    --mv-green-hover: #2b8a46;
+    --mv-green-hover: #34a853;
     --mv-on-mute-hover: #c9cbc9;
   }
 }
