@@ -244,6 +244,17 @@ async function main() {
   check('list beyond end empty no hasMore', !!(pFar.json && pFar.json.rows.length === 0 && pFar.json.hasMore === false), JSON.stringify(pFar.json));
   const pAll = await api('/api/messages');
   check('list default limit 1000', !!(pAll.json && pAll.json.limit === 1000), pAll.json && pAll.json.limit);
+  // Pagination parameters clamp instead of trusting raw input: garbage
+  // falls back to defaults, zero and negative limits become 1, oversized
+  // limits cap at 1000, and fractional limits truncate.
+  let pp = await api('/api/messages?limit=abc&offset=xyz');
+  check('list garbage limit offset defaults', !!(pp.json && pp.json.limit === 1000 && pp.json.offset === 0), JSON.stringify(pp.json && {limit: pp.json.limit, offset: pp.json.offset}));
+  pp = await api('/api/messages?limit=0');
+  check('list zero limit clamps to 1', !!(pp.json && pp.json.limit === 1 && pp.json.rows.length === 1), JSON.stringify(pp.json && {limit: pp.json.limit, n: pp.json.rows.length}));
+  pp = await api('/api/messages?limit=99999');
+  check('list oversized limit caps at 1000', !!(pp.json && pp.json.limit === 1000), pp.json && pp.json.limit);
+  pp = await api('/api/messages?limit=2.9&offset=-3');
+  check('list fractional limit truncates and negative offset floors', !!(pp.json && pp.json.limit === 2 && pp.json.offset === 0), JSON.stringify(pp.json && {limit: pp.json.limit, offset: pp.json.offset}));
 
   // Reminder DST exactness: due_at values are read back from local D1 by the driver.
   const dstCases = [
@@ -313,6 +324,33 @@ async function main() {
   check('scheduledAt beyond 366 days rejected 400', r.status === 400, r.status);
   r = await api('/api/messages/' + boundsMsg.id + '/sent', { method: 'POST', body: { scheduledAt: 'not-a-date' } });
   check('garbage scheduledAt rejected 400', r.status === 400, r.status);
+  // Structural validation on create and the sent marker, plus unknown
+  // message lookups. The bounds message above was never marked sent (both
+  // scheduledAt posts were rejected), so reuse it for the sent checks.
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'No recipients', recipients: [] } });
+  check('empty recipients rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Blank recipient', recipients: ['   '] } });
+  check('blank recipient rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 123, recipients: ['num@example.com'] } });
+  check('numeric subject rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 's'.repeat(999), recipients: ['long@example.com'] } });
+  check('oversized subject rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Links not array', recipients: ['links@example.com'], links: 'https://example.com/x' } });
+  check('non-array links rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Too many links', recipients: ['links@example.com'], links: Array.from({ length: 51 }, (_, i) => 'https://example.com/' + i) } });
+  check('51 links rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages/' + boundsMsg.id + '/sent', { method: 'POST', body: { scheduledAt: 123 } });
+  check('numeric scheduledAt rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages/' + boundsMsg.id + '/sent', { method: 'POST', body: { rfcMessageId: 123 } });
+  check('numeric rfcMessageId rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages/' + boundsMsg.id + '/sent', { method: 'POST', body: { rfcMessageId: 'a b@example.com' } });
+  check('space rfcMessageId rejected 400', r.status === 400, r.status);
+  r = await api('/api/messages/abc/sent', { method: 'POST', body: {} });
+  check('malformed sent id 404', r.status === 404, r.status);
+  r = await api('/api/messages/11111111-2222-4333-8444-555555555555');
+  check('unknown detail id 404', r.status === 404, r.status);
+  r = await api('/api/messages/11111111-2222-4333-8444-555555555555/links');
+  check('unknown links id 404', r.status === 404, r.status);
   const dr = await api('/api/messages/' + msg.id);
   const firstClick = dr.json && dr.json.clicks && dr.json.clicks[0];
   check('detail payload excludes ip_hash and user_agent', !!firstClick && !dr.text.includes('ip_hash') && !dr.text.includes('user_agent') && !('ipHash' in firstClick) && !('userAgent' in firstClick), JSON.stringify(firstClick));
