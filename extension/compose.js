@@ -11,6 +11,7 @@
   const CONTROL_CLASS = "mail-view-compose-tracker";
   const PIXEL_CLASS = "mail-view-tracking-pixel";
   const PREPARE_DEBOUNCE_MS = 600;
+  const PREPARE_TIMEOUT_MS = 10_000;
   const SEND_CONFIRM_TIMEOUT_MS = 45_000;
   const FONT = "'Google Sans Text', 'Google Sans', Roboto, -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif";
 
@@ -20,7 +21,7 @@
     alert: '<circle cx="12" cy="12" r="10"></circle><line x1="12" y1="8" x2="12" y2="12"></line><line x1="12" y1="16" x2="12.01" y2="16"></line>',
     calendar: '<rect x="3" y="4" width="18" height="18" rx="2"></rect><line x1="16" y1="2" x2="16" y2="6"></line><line x1="8" y1="2" x2="8" y2="6"></line><line x1="3" y1="10" x2="21" y2="10"></line>',
     clock: '<circle cx="12" cy="12" r="10"></circle><polyline points="12 6 12 12 16 14"></polyline>',
-    loader: '<path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83 2.83M16.24 7.76l2.83 2.83"></path>',
+    loader: '<circle cx="12" cy="12" r="9" opacity="0.25"></circle><path d="M12 3a9 9 0 1 1-9 9"></path>',
     x: '<path d="M18 6 6 18"></path><path d="m6 6 12 12"></path>',
   };
 
@@ -37,7 +38,7 @@
       const iconPath = name === "mailbox" ? MAILBOX_PATH : name === "webtraffic" ? WEB_TRAFFIC_PATH : RECEIPT_LONG_PATH;
       span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + iconPath + '"/></svg>';
     } else {
-      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
+      span.innerHTML = '<svg width="' + size + '" height="' + size + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="' + (name === "loader" ? "2.5" : "2") + '" stroke-linecap="round" stroke-linejoin="round">' + (paths[name] || "") + "</svg>";
     }
     return span;
   }
@@ -117,27 +118,27 @@
       ".mail-view-best-pill{display:inline-flex;align-items:center;gap:8px;height:40px;min-height:40px;padding:0 14px;box-sizing:border-box;background:var(--mv-surface);color:var(--mv-on-dim);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;line-height:20px;white-space:nowrap;cursor:pointer;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
       ".mail-view-best-pill:hover{background:var(--mv-surface-2);color:var(--mv-on)}",
       ".mail-view-best-pill:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:12px 16px;margin:8px 0;background:var(--mv-surface);border:none;border-radius:28px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-state-bar[data-state='enabled']{background:var(--mv-surface)}",
+      ".mail-view-state-bar{display:flex;align-items:center;justify-content:space-between;gap:12px;width:100%;box-sizing:border-box;padding:4px;margin:4px 0;background:#d3e2fd;color:#202124;border:none;border-radius:999px;transition:background-color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-bar[data-state='enabled']{background:#d3e2fd}",
       ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
       ".mail-view-state-left{display:flex;align-items:center;gap:12px;min-width:0}",
-      ".mail-view-state-icon{width:40px;height:40px;border-radius:50%;background:var(--mv-surface-2);color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:var(--mv-primary-container);color:var(--mv-on-primary-container)}",
+      ".mail-view-state-icon{width:32px;height:32px;border-radius:50%;background:#ffffff;color:#3c4043;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:#ffffff;color:#137333}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-icon{background:var(--mv-error);color:var(--mv-on-error)}",
       ".mail-view-state-icon .mv-spin svg{animation:mail-view-spin 1s linear infinite}",
       "@keyframes mail-view-spin{to{transform:rotate(360deg)}}",
-      ".mail-view-state-texts{display:flex;flex-direction:column;gap:2px;min-width:0}",
-      ".mail-view-state-title{font-size:13px;font-weight:600;color:var(--mv-on);line-height:1.3}",
-      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-title{color:var(--mv-on)}",
+      ".mail-view-state-texts{display:flex;align-items:center;min-width:0;flex:1;position:relative}",
+      ".mail-view-state-title{font-size:13px;font-weight:600;color:#202124;line-height:1.3;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}",
+      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-title{color:#202124}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-title{color:var(--mv-on-error-container)}",
-      ".mail-view-state-desc{font-size:11px;color:var(--mv-on-dim);line-height:1.3;overflow-wrap:anywhere}",
+      ".mail-view-state-desc{position:absolute;left:0;top:0;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-desc{color:var(--mv-on-error-container)}",
       ".mail-view-state-actions{display:flex;align-items:center;gap:8px;flex-shrink:0}",
-      ".mail-view-state-action{display:inline-flex;align-items:center;gap:8px;height:36px;min-height:36px;padding:0 16px;box-sizing:border-box;background:var(--mv-primary-container);color:var(--mv-on-primary-container);border:none;border-radius:999px;font-family:inherit;font-size:14px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),transform 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-state-action:hover:not(:disabled){background:var(--mv-surface-2)}",
+      ".mail-view-state-action{display:inline-flex;align-items:center;gap:8px;height:32px;min-height:32px;padding:0 14px;box-sizing:border-box;background:#ffffff;color:#202124;border:none;border-radius:999px;font-family:inherit;font-size:13px;font-weight:500;cursor:pointer;white-space:nowrap;transition:background-color 200ms cubic-bezier(.2,0,0,1),transform 200ms cubic-bezier(.2,0,0,1)}",
+      ".mail-view-state-action:hover:not(:disabled){background:#e8f0fe}",
       ".mail-view-state-action:active:not(:disabled){transform:scale(.98)}",
-      ".mail-view-state-action:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}",
-      ".mail-view-state-action:disabled{background:var(--mv-surface-2);color:var(--mv-on-mute);cursor:default}",
+      ".mail-view-state-action:focus-visible{outline:none;box-shadow:0 0 0 2px #d3e2fd,0 0 0 4px rgba(32,33,36,.6)}",
+      ".mail-view-state-action:disabled{background:rgba(255,255,255,.55);color:#5f6368;cursor:default}",
       ".mail-view-state-action[hidden]{display:none!important}",
       ".mail-view-vendor-notice{display:block;font-size:11px;line-height:16px;color:var(--mv-on-mute);margin:4px 0}",
       ".mail-view-best-backdrop{position:fixed;inset:0;z-index:2147483646;background:transparent}",
@@ -340,6 +341,14 @@
     return chrome.runtime.sendMessage(Object.assign({ type }, details || {}));
   }
 
+  function withTimeout(promise, timeoutMs, message) {
+    let timer = null;
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    });
+    return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+  }
+
   function collectLinks(state) {
     const seen = new Set();
     const links = [];
@@ -366,9 +375,9 @@
     for (const anchor of state.editor.querySelectorAll("a[href]")) {
       if (isProtectedElement(anchor)) continue;
       let value = null;
-      if (anchor.dataset.mailViewLink) {
-        const rewrite = rewriteByAnchor.get(anchor);
-        value = rewrite ? rewrite.original : null;
+      const rewrite = anchor.dataset.mailViewLink ? rewriteByAnchor.get(anchor) : null;
+      if (rewrite && anchor.href === rewrite.redirect) {
+        value = rewrite.original;
       } else {
         try {
           const parsed = new URL(anchor.href);
@@ -972,11 +981,19 @@
       state.barRenderKey = renderKey;
       const spin = document.createElement("span");
       if (mode === "preparing") spin.className = "mv-spin";
-      spin.appendChild(svgIcon(iconName, mode === "preparing" ? 18 : 22));
+      spin.appendChild(svgIcon(iconName, 22));
       state.stateIcon.replaceChildren(spin);
     }
-    if (state.stateTitle.textContent !== title) state.stateTitle.textContent = title;
-    if (state.stateDesc.textContent !== desc) state.stateDesc.textContent = desc;
+    let line = title;
+    let detail = desc;
+    if (mode !== "preparing") {
+      line = desc || title;
+      detail = desc ? title : "";
+      if (mode === "error" && title === "Error") detail = "";
+    }
+    if (state.stateTitle.textContent !== line) state.stateTitle.textContent = line;
+    if (state.stateTitle.title !== line) state.stateTitle.title = line;
+    if (state.stateDesc.textContent !== detail) state.stateDesc.textContent = detail;
     const showBar = mode === "error" || Boolean(state.sendIntercepted);
     const barDisplay = showBar ? "" : "none";
     if (state.bar.style.display !== barDisplay) state.bar.style.display = barDisplay;
@@ -1174,7 +1191,11 @@
     state.preparing = true;
     clearStatus(state);
     setStatus(state, "Preparing your tracker...");
-    state.preparePromise = messageRuntime(CREATE_MESSAGE, Object.assign({}, details, { links }))
+    state.preparePromise = withTimeout(
+      messageRuntime(CREATE_MESSAGE, Object.assign({}, details, { links })),
+      PREPARE_TIMEOUT_MS,
+      "The tracking service took too long to respond."
+    )
       .then(response => {
         if (!response?.ok || !response.data?.id || !response.data?.pixelUrl) {
           throw new Error(response?.error || "The tracking service did not return a pixel.");
@@ -2312,12 +2333,12 @@
       return;
     }
     if (state.prepareFailed && !state.record) {
-      blockEvent(event);
-      state.sendIntercepted = true;
-      clearStatus(state);
-      void prepareRecord(state, true).then(() => {
-        if (state.record) setStatus(state, "Tracking is ready. Click Send again to send with tracking.");
-      }).catch(() => {});
+      // Fail open. Tracking is optional and sending is not. Preparation has
+      // already failed once and the error bar offered Try Again, so a Send
+      // click now sends without a tracker instead of trapping the draft in
+      // retry-prepare forever when the service is unreachable.
+      state.sendIntercepted = false;
+      setStatus(state, "Tracking could not be prepared. Sending this message without tracking.", true);
       return;
     }
     if (state.record && checkPreparedStaleness(state)) {
@@ -2347,6 +2368,7 @@
     // The enabled bar would hide the sending note after a re-render, so keep
     // the message visible through the status description.
     state.stateDesc.textContent = "Sending; waiting for Gmail confirmation...";
+    state.stateTitle.textContent = "Sending; waiting for Gmail confirmation...";
     addPendingSend(state, details);
   }
 

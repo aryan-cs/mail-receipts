@@ -14,6 +14,7 @@ let liveRetryMs = LIVE_RETRY_BASE_MS;
 let liveConnected = false;
 let liveConnectGeneration = 0;
 let sentQueue = Promise.resolve();
+let lastSyncedLocaleKey = "";
 
 if (chrome.sidePanel?.setPanelBehavior) {
   chrome.sidePanel
@@ -330,6 +331,51 @@ function publishClickEvent(payload) {
   }, () => void chrome.runtime.lastError);
 }
 
+function isValidTimeZoneName(value) {
+  if (typeof value !== "string" || !value) return false;
+  try { Intl.DateTimeFormat("en-US", { timeZone: value }); return true; } catch (_) { return false; }
+}
+function isValidLocaleTag(value) {
+  if (typeof value !== "string" || !value || value.length > 35) return false;
+  if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(value)) return false;
+  try { Intl.DateTimeFormat(value); return true; } catch (_) { return false; }
+}
+function detectedLocaleSettings(explicit = null) {
+  let locale = "";
+  let timezone = "";
+  if (explicit && typeof explicit === "object") {
+    if (typeof explicit.locale === "string" && isValidLocaleTag(explicit.locale.trim())) locale = explicit.locale.trim();
+    if (typeof explicit.timezone === "string" && isValidTimeZoneName(explicit.timezone.trim())) timezone = explicit.timezone.trim();
+  }
+  try {
+    const resolved = Intl.DateTimeFormat().resolvedOptions();
+    if (!locale && typeof resolved.locale === "string" && isValidLocaleTag(resolved.locale)) locale = resolved.locale;
+    if (!timezone && typeof resolved.timeZone === "string" && isValidTimeZoneName(resolved.timeZone)) timezone = resolved.timeZone;
+  } catch (_) {}
+  return { locale, timezone };
+}
+async function syncLocaleSettings(force = false, explicit = null) {
+  try {
+    const detected = detectedLocaleSettings(explicit);
+    const { locale, timezone } = detected;
+    if (!locale && !timezone) return null;
+    const key = `${locale}\n${timezone}`;
+    if (!force && key === lastSyncedLocaleKey) return detected;
+    const config = await readServiceConfig();
+    if (!config?.serviceUrl || !config.apiToken) return detected;
+    if (!(await hasServicePermission(config.serviceUrl))) return detected;
+    const patch = {};
+    if (locale) patch.locale = locale;
+    if (timezone) patch.timezone = timezone;
+    if (!Object.keys(patch).length) return detected;
+    await serviceRequest("/api/settings", { method: "PUT", body: JSON.stringify(patch) });
+    lastSyncedLocaleKey = key;
+    return detected;
+  } catch (_) {
+    return null;
+  }
+}
+
 async function serviceRequest(path, options = {}, savedConfig = null) {
   const config = savedConfig || await readServiceConfig();
   if (!config?.serviceUrl || !config.apiToken) throw new Error("Configure your tracking service first.");
@@ -462,6 +508,7 @@ async function configureService(message) {
   stopLiveSocket();
   liveRetryMs = LIVE_RETRY_BASE_MS;
   await connectLiveSocket();
+  syncLocaleSettings(true).catch(() => {});
   return await safeConfigStatus();
 }
 
@@ -472,8 +519,28 @@ async function handleServiceMessage(message) {
     case "SERVICE_CONFIGURE":
       return await configureService(message);
     case "SERVICE_LIST": {
-      const payload = await serviceRequest("/api/messages", { method: "GET" });
-      return { rows: Array.isArray(payload.rows) ? payload.rows : [] };
+      // The Worker pages at 1,000 rows. Follow pages until a short one
+      // arrives so records behind the first page still match their rows.
+      const pageSize = 1000;
+      const rows = [];
+      const seenIds = new Set();
+      for (let page = 0; page < 20; page += 1) {
+        const payload = await serviceRequest(`/api/messages?limit=${pageSize}&offset=${page * pageSize}`, { method: "GET" });
+        const batch = Array.isArray(payload.rows) ? payload.rows : [];
+        for (const row of batch) {
+          // An older Worker ignores limit/offset and returns the same
+          // first page every time. Dedupe by id so that case cannot
+          // duplicate records before the Worker is redeployed.
+          const key = row && typeof row.id === "string" ? row.id : null;
+          if (key) {
+            if (seenIds.has(key)) continue;
+            seenIds.add(key);
+          }
+          rows.push(row);
+        }
+        if (batch.length < pageSize) break;
+      }
+      return { rows };
     }
     case "SERVICE_CREATE": {
       const config = await readServiceConfig();
@@ -512,6 +579,7 @@ async function handleServiceMessage(message) {
       return { links: Array.isArray(payload.links) ? payload.links : [] };
     }
     case "SERVICE_GET_SETTINGS": {
+      syncLocaleSettings().catch(() => {});
       const payload = await serviceRequest("/api/settings", { method: "GET" });
       return payload.settings && typeof payload.settings === "object" ? payload.settings : {};
     }
@@ -521,12 +589,26 @@ async function handleServiceMessage(message) {
       for (const key of allowed) {
         if (typeof message.settings?.[key] === "boolean") patch[key] = message.settings[key];
       }
+      if (typeof message.settings?.timezone === "string") {
+        const timezone = message.settings.timezone.trim();
+        if (timezone && !isValidTimeZoneName(timezone)) throw new Error("Invalid timezone.");
+        patch.timezone = timezone;
+      }
+      if (typeof message.settings?.locale === "string") {
+        const locale = message.settings.locale.trim();
+        if (locale && !isValidLocaleTag(locale)) throw new Error("Invalid locale.");
+        patch.locale = locale;
+      }
       if (!Object.keys(patch).length) throw new Error("No valid settings supplied.");
       const payload = await serviceRequest("/api/settings", {
         method: "PUT",
         body: JSON.stringify(patch)
       });
       return payload.settings && typeof payload.settings === "object" ? payload.settings : patch;
+    }
+    case "SERVICE_SYNC_LOCALE": {
+      const detected = await syncLocaleSettings(true, message);
+      return detected || detectedLocaleSettings(message);
     }
     case "SERVICE_BEST_TIME": {
       const rawOffset = Number(message.utcOffsetMinutes);
@@ -598,7 +680,8 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL"]);
   const sharedContexts = new Set([
     "SERVICE_LIST", "SERVICE_DETAIL", "SERVICE_GET_SETTINGS",
-    "SERVICE_UPDATE_SETTINGS", "SERVICE_BEST_TIME", "SERVICE_BEST_TIME_CALENDAR"
+    "SERVICE_UPDATE_SETTINGS", "SERVICE_BEST_TIME", "SERVICE_BEST_TIME_CALENDAR",
+    "SERVICE_SYNC_LOCALE"
   ]);
   if (sidePanelOnly.has(type) && !extensionPage(sender)) {
     sendResponse({ ok: false, error: "This request is only available from the extension panel." });
@@ -646,11 +729,12 @@ chrome.permissions.onRemoved.addListener(permissions => {
 });
 
 chrome.alarms.onAlarm.addListener(alarm => {
-  if (alarm.name === LIVE_ALARM_NAME) connectLiveSocket();
+  if (alarm.name === LIVE_ALARM_NAME) { connectLiveSocket(); syncLocaleSettings().catch(() => {}); }
   if (alarm.name === SENT_ALARM_NAME) flushSentMarks();
 });
 
-chrome.runtime.onStartup.addListener(() => { connectLiveSocket(); flushSentMarks(); });
-chrome.runtime.onInstalled.addListener(() => { connectLiveSocket(); flushSentMarks(); });
+chrome.runtime.onStartup.addListener(() => { connectLiveSocket(); flushSentMarks(); syncLocaleSettings().catch(() => {}); });
+chrome.runtime.onInstalled.addListener(() => { connectLiveSocket(); flushSentMarks(); syncLocaleSettings(true).catch(() => {}); });
 connectLiveSocket();
 flushSentMarks();
+syncLocaleSettings().catch(() => {});

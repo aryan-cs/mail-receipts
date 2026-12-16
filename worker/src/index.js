@@ -37,11 +37,45 @@ function readable(row) {
   return {
     id: row.id, subject: row.subject, recipients: JSON.parse(row.recipients),
     createdAt: row.created_at, sentAt: row.sent_at, firstOpenAt: row.first_open_at,
-    lastOpenAt: row.last_open_at, openCount: row.open_count,
+    lastOpenAt: row.last_open_at, openCount: row.open_count, rfcMessageId: row.rfc_message_id || null,
     clickCount: Number.isFinite(Number(row.click_count)) ? Number(row.click_count) : 0
   };
 }
 
+function isValidTimeZoneName(value) {
+  if (typeof value !== 'string' || !value) return false;
+  try { Intl.DateTimeFormat('en-US', { timeZone: value }); return true; } catch { return false; }
+}
+function isValidLocaleTag(value) {
+  if (typeof value !== 'string' || !value || value.length > 35) return false;
+  if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(value)) return false;
+  try { Intl.DateTimeFormat(value); return true; } catch { return false; }
+}
+function formatLocalTime(iso, settings = {}) {
+  if (!iso) return '';
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return String(iso);
+  const locale = settings && isValidLocaleTag(settings.locale) ? settings.locale : 'en-US';
+  const timeZone = settings && isValidTimeZoneName(settings.timezone) ? settings.timezone : 'UTC';
+  const options = { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short', timeZone };
+  try {
+    return new Intl.DateTimeFormat(locale, options).format(new Date(ms));
+  } catch {
+    try { return new Intl.DateTimeFormat('en-US', { ...options, timeZone: 'UTC' }).format(new Date(ms)); } catch { return new Date(ms).toISOString(); }
+  }
+}
+function normalizeRfcMessageId(value) {
+  if (typeof value !== 'string') return null;
+  const trimmed = value.trim();
+  if (!trimmed || trimmed.length > 998) return null;
+  const inner = trimmed.startsWith('<') && trimmed.endsWith('>') ? trimmed.slice(1, -1) : trimmed;
+  if (!inner || inner.length > 998 || /[\s<>]/.test(inner) || /[\u0000-\u001f\u007f]/.test(inner)) return null;
+  return `<${inner}>`;
+}
+const STRING_SETTING_KEYS = {
+  timezone: 'notify_timezone',
+  locale: 'notify_locale'
+};
 const SETTING_KEYS = {
   globalTrackingEnabled: 'global_tracking_enabled',
   linkTrackingEnabled: 'link_tracking_enabled',
@@ -63,11 +97,16 @@ async function getSettings(env) {
     reminder24Enabled: true,
     reminder48Enabled: true,
     reminder72Enabled: true,
-    autoTrackEnabled: true
+    autoTrackEnabled: true,
+    timezone: '',
+    locale: ''
   };
   try {
     const result = await env.DB.prepare('SELECT key, value FROM settings').all();
     for (const row of result.results) {
+      for (const [camel, snake] of Object.entries(STRING_SETTING_KEYS)) {
+        if (row.key === snake) settings[camel] = typeof row.value === 'string' ? row.value : '';
+      }
       for (const [camel, snake] of Object.entries(SETTING_KEYS)) {
         if (row.key === snake) settings[camel] = row.value !== 'false';
       }
@@ -84,6 +123,15 @@ async function updateSettings(env, patch) {
     statements.push(env.DB.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
       .bind(snake, patch[camel] ? 'true' : 'false', stamp));
+  }
+  for (const [camel, snake] of Object.entries(STRING_SETTING_KEYS)) {
+    if (typeof patch?.[camel] !== 'string') continue;
+    const value = patch[camel].trim().slice(0, 64);
+    if (camel === 'timezone' && value && !isValidTimeZoneName(value)) continue;
+    if (camel === 'locale' && value && !isValidLocaleTag(value)) continue;
+    statements.push(env.DB.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`)
+      .bind(snake, value, stamp));
   }
   if (!statements.length) return null;
   await env.DB.batch(statements);
@@ -132,7 +180,7 @@ async function recordOpen(env, id, userAgent = null) {
       SELECT ?, id, 'open', first_open_at, first_open_at
       FROM messages WHERE id = ? AND first_open_at IS NOT NULL`).bind(`open:${id}`, id),
     env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled'
-      WHERE message_id = ? AND kind != 'open' AND status = 'pending'`).bind(id)
+      WHERE message_id = ? AND kind LIKE 'reminder%' AND status = 'pending'`).bind(id)
   ]);
   const row = results[0].results[0];
   if (!row) return;
@@ -144,6 +192,13 @@ async function recordOpen(env, id, userAgent = null) {
 
 async function recordClick(env, link, request) {
   const stamp = now();
+  // Guard inside the recorder too: clicks only count at or after the
+  // recorded send/scheduled time, never for pending or future messages.
+  try {
+    const messageRow = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?')
+      .bind(link.message_id).first();
+    if (!messageRow?.sent_at || Date.parse(messageRow.sent_at) > Date.now()) return null;
+  } catch { return null; }
   const clickId = crypto.randomUUID();
   const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
   const ipHash = await hashIp(request);
@@ -151,8 +206,13 @@ async function recordClick(env, link, request) {
     env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
       .bind(clickId, link.message_id, link.id, link.url, stamp, userAgent, ipHash),
+    env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
+      (id, message_id, kind, due_at, next_attempt_at)
+      SELECT ?, id, 'click', ?, ?
+      FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+      .bind(`click:${link.message_id}`, stamp, stamp, link.message_id),
     env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled'
-      WHERE message_id = ? AND kind != 'open' AND status = 'pending'`).bind(link.message_id)
+      WHERE message_id = ? AND kind LIKE 'reminder%' AND status = 'pending'`).bind(link.message_id)
   ]);
   const countRow = await env.DB.prepare(
     'SELECT COUNT(*) AS n FROM clicks WHERE message_id = ?').bind(link.message_id).first();
@@ -163,7 +223,7 @@ async function recordClick(env, link, request) {
     subject: message?.subject || '', clickedAt: stamp,
     clickCount: Number(countRow?.n || 0)
   };
-  await Promise.allSettled([broadcast(env, event)]);
+  await Promise.allSettled([broadcast(env, event), deliverDue(env, `click:${link.message_id}`)]);
   return event;
 }
 
@@ -353,18 +413,48 @@ async function getCalendar(env, offsetMinutes, dateStr){
     byWeekday:a.byWeekdayCount.map((count,weekday)=>({weekday,count})), byHour:a.byHourCount.map((count,hour)=>({hour,count}))};
 }
 
-function emailFor(job) {
-  const recipients = JSON.parse(job.recipients).join(', ');
-  const subject = job.subject || '(No subject)';
-  if (job.kind === 'open') return {
-    subject: `Opened: ${subject}`,
-    text: `Your email was opened.\n\nSubject: ${subject}\nTo: ${recipients}\nFirst opened: ${job.first_open_at}\n`
-  };
-  const hours = Number(job.kind.replace('reminder', ''));
-  return {
-    subject: `Still unopened after ${hours} hours: ${subject}`,
-    text: `Your email has not been opened after ${hours} hours.\n\nSubject: ${subject}\nTo: ${recipients}\nSent: ${job.message_sent_at}\n`
-  };
+function emailFor(job, settings = {}) {
+  let recipients = '';
+  try { recipients = JSON.parse(job.recipients).join(', '); } catch { recipients = String(job.recipients || ''); }
+  const rawSubject = String(job.subject || '').trim();
+  const displaySubject = rawSubject || '(No subject)';
+  const shortId = job.message_id ? String(job.message_id).slice(0, 8) : '';
+  const rfcId = normalizeRfcMessageId(job.rfc_message_id || job.rfcMessageId || '');
+  const headers = rfcId ? { 'In-Reply-To': rfcId, References: rfcId } : undefined;
+  function mailSubject(prefix) {
+    if (rfcId) return /^re:/i.test(displaySubject) ? displaySubject : `Re: ${displaySubject}`;
+    if (!rawSubject) {
+      const bits = [`${prefix}: ${displaySubject}`];
+      if (recipients) bits.push(`to ${recipients}`);
+      if (shortId) bits.push(`[${shortId}]`);
+      return bits.join(' ');
+    }
+    return `${prefix}: ${displaySubject}`;
+  }
+  function decorate(message) {
+    return headers ? { ...message, headers } : message;
+  }
+  if (job.kind === 'open') {
+    const when = formatLocalTime(job.first_open_at, settings);
+    return decorate({
+      subject: mailSubject('Opened'),
+      text: `Your email was opened.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nFirst opened: ${when}\n`
+    });
+  }
+  if (job.kind === 'click') {
+    const when = formatLocalTime(job.clicked_at || job.due_at, settings);
+    const urlLine = job.click_url ? `\nLink: ${job.click_url}` : '';
+    return decorate({
+      subject: mailSubject('Link clicked'),
+      text: `A tracked link in your email was clicked.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nClicked: ${when}${urlLine}\n`
+    });
+  }
+  const hours = Number(String(job.kind).replace('reminder', ''));
+  const when = formatLocalTime(job.message_sent_at, settings);
+  return decorate({
+    subject: mailSubject(`Still unopened after ${hours} hours`),
+    text: `Your email has not been opened after ${hours} hours.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nSent: ${when}\n`
+  });
 }
 
 class DeliveryError extends Error {
@@ -374,8 +464,8 @@ class DeliveryError extends Error {
   }
 }
 
-async function sendResend(env, job) {
-  const message = emailFor(job);
+async function sendResend(env, job, settings = {}) {
+  const message = emailFor(job, settings);
   let response;
   try {
     response = await fetch('https://api.resend.com/emails', {
@@ -401,6 +491,8 @@ async function sendResend(env, job) {
 
 async function deliverDue(env, onlyId = null) {
   const stamp = now();
+  let settings = {};
+  try { settings = await getSettings(env); } catch { settings = {}; }
   const selection = onlyId
     ? await env.DB.prepare(`SELECT id, uncertain_since FROM notification_jobs WHERE id = ? AND
         (status = 'pending' OR (status = 'processing' AND locked_until < ?)) AND next_attempt_at <= ?`)
@@ -416,11 +508,18 @@ async function deliverDue(env, onlyId = null) {
       WHERE id = ? AND (status = 'pending' OR (status = 'processing' AND locked_until < ?))
       AND next_attempt_at <= ?`).bind(lease, stamp, candidate.id, stamp, stamp).run();
     if (!claim.meta.changes) continue;
-    const job = await env.DB.prepare(`SELECT j.*, m.subject, m.recipients,
+    const job = await env.DB.prepare(`SELECT j.*, m.subject, m.recipients, m.rfc_message_id AS rfc_message_id,
       m.sent_at AS message_sent_at, m.first_open_at FROM notification_jobs j
       JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(candidate.id).first();
+    if (job && job.kind === 'click' && !job.click_url) {
+      try {
+        const latestClick = await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
+          .bind(job.message_id).first();
+        if (latestClick) { job.click_url = latestClick.url; job.clicked_at = latestClick.clicked_at; }
+      } catch { /* The click time in due_at still formats correctly. */ }
+    }
     if (!job) continue;
-    if ((job.kind !== 'open' && job.first_open_at) || !job.message_sent_at) {
+    if ((String(job.kind).startsWith('reminder') && job.first_open_at) || !job.message_sent_at) {
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
         WHERE id = ? AND status = 'processing'`).bind(job.id).run();
       continue;
@@ -432,7 +531,7 @@ async function deliverDue(env, onlyId = null) {
       continue;
     }
     try {
-      const providerId = await sendResend(env, job);
+      const providerId = await sendResend(env, job, settings);
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'sent', sent_at = ?,
         provider_id = ?, locked_until = NULL, last_error = NULL, uncertain_since = NULL WHERE id = ?`)
         .bind(now(), providerId, job.id).run();
@@ -501,8 +600,16 @@ export default {
       if (isId(id)) {
         // Check on request arrival, so a pixel fetched before the send marker cannot be counted later.
         try {
-          const row = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first();
-          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request)) ctx.waitUntil(recordOpen(env, id, (request.headers.get('user-agent') || '').slice(0, 512) || null).catch(error => console.error('Open processing failed', error)));
+          const row = await env.DB.prepare('SELECT sent_at, recipients FROM messages WHERE id = ?').bind(id).first();
+          let selfAddressed = false;
+          if (env.ALERT_TO && row?.recipients) {
+            try {
+              const list = JSON.parse(row.recipients);
+              const owner = String(env.ALERT_TO).trim().toLowerCase();
+              if (Array.isArray(list) && list.length > 0 && list.every(x => String(x).trim().toLowerCase() === owner)) selfAddressed = true;
+            } catch { selfAddressed = false; }
+          }
+          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request) && !selfAddressed) ctx.waitUntil(recordOpen(env, id, (request.headers.get('user-agent') || '').slice(0, 512) || null).catch(error => console.error('Open processing failed', error)));
         } catch (error) { console.error('Pixel lookup failed', error); }
       }
       return pixel();
@@ -583,6 +690,12 @@ export default {
         }
         scheduledAt = new Date(parsed).toISOString();
       }
+      let rfcMessageId = null;
+      if (body.rfcMessageId !== undefined && body.rfcMessageId !== null) {
+        if (typeof body.rfcMessageId !== 'string') return json({ error: 'Invalid rfcMessageId' }, 400);
+        rfcMessageId = normalizeRfcMessageId(body.rfcMessageId);
+        if (!rfcMessageId) return json({ error: 'Invalid rfcMessageId' }, 400);
+      }
       const stamp = scheduledAt || now();
       const subject = body.subject?.trim() ?? null;
       const recipients = body.recipients?.length ? body.recipients.map(x => x.trim()) : null;
@@ -590,8 +703,9 @@ export default {
       const enabledReminders = REMINDERS.filter(([kind]) => reminderSettings[REMINDER_SETTING[kind]]);
       await env.DB.batch([
         env.DB.prepare(`UPDATE messages SET sent_at = ?, subject = COALESCE(?, subject),
-          recipients = COALESCE(?, recipients) WHERE id = ? AND sent_at IS NULL`)
-          .bind(stamp, subject, recipients ? JSON.stringify(recipients) : null, id),
+          recipients = COALESCE(?, recipients), rfc_message_id = COALESCE(?, rfc_message_id)
+          WHERE id = ? AND sent_at IS NULL`)
+          .bind(stamp, subject, recipients ? JSON.stringify(recipients) : null, rfcMessageId, id),
         ...enabledReminders.map(([kind, hours]) => env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
           (id, message_id, kind, due_at, next_attempt_at)
           SELECT ?, id, ?, strftime('%Y-%m-%dT%H:%M:%fZ', sent_at, ?),
@@ -599,14 +713,20 @@ export default {
           FROM messages WHERE id = ? AND sent_at IS NOT NULL AND first_open_at IS NULL`)
           .bind(`${kind}:${id}`, kind, `+${hours} hours`, `+${hours} hours`, id))
       ]);
-      const row = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first();
-      return row ? json({ id, sentAt: row.sent_at }) : json({ error: 'Not found' }, 404);
+      let row = null;
+      try { row = await env.DB.prepare('SELECT sent_at, rfc_message_id FROM messages WHERE id = ?').bind(id).first(); }
+      catch { row = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first(); }
+      return row ? json({ id, sentAt: row.sent_at, rfcMessageId: row.rfc_message_id || null }) : json({ error: 'Not found' }, 404);
     }
     if (request.method === 'GET' && url.pathname === '/api/messages') {
+      const rawLimit = Number(url.searchParams.get('limit'));
+      const limit = Number.isFinite(rawLimit) ? Math.max(1, Math.min(1000, Math.trunc(rawLimit))) : 1000;
+      const rawOffset = Number(url.searchParams.get('offset'));
+      const offset = Number.isFinite(rawOffset) ? Math.max(0, Math.min(1000000, Math.trunc(rawOffset))) : 0;
       const result = await env.DB.prepare(`SELECT m.*, (SELECT COUNT(*) FROM clicks c
         WHERE c.message_id = m.id) AS click_count FROM messages m
-        ORDER BY m.created_at DESC LIMIT 1000`).all();
-      return json({ rows: result.results.map(readable) });
+        ORDER BY m.created_at DESC, m.id DESC LIMIT ? OFFSET ?`).bind(limit, offset).all();
+      return json({ rows: result.results.map(readable), limit, offset, hasMore: result.results.length === limit });
     }
     const detailMatch = url.pathname.match(/^\/api\/messages\/([0-9a-f-]+)$/i);
     if (request.method === 'GET' && detailMatch) {
@@ -674,6 +794,12 @@ export default {
       const body = await bodyJson(request);
       const patch = body && typeof body === 'object' && !Array.isArray(body) ? body : null;
       if (!patch) return json({ error: 'Invalid settings' }, 400);
+      if (patch.timezone !== undefined && (typeof patch.timezone !== 'string' || patch.timezone.length > 64 || (patch.timezone && !isValidTimeZoneName(patch.timezone.trim())))) {
+        return json({ error: 'Invalid timezone' }, 400);
+      }
+      if (patch.locale !== undefined && (typeof patch.locale !== 'string' || patch.locale.length > 35 || (patch.locale && !isValidLocaleTag(patch.locale.trim())))) {
+        return json({ error: 'Invalid locale' }, 400);
+      }
       const updated = await updateSettings(env, patch);
       if (!updated) return json({ error: 'No valid settings supplied' }, 400);
       return json({ settings: updated });
@@ -685,4 +811,4 @@ export default {
   }
 };
 
-export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, getBestTime, getCalendar };
+export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, getBestTime, getCalendar, formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag };
