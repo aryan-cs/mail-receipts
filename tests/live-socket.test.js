@@ -346,6 +346,31 @@ await acheck("socket constructor failure schedules a reconnect", async () => {
   assert.equal(ctx.timeouts.size, 1);
 });
 
+await acheck("connection status: repeat state is deduped, each transition sends once", async () => {
+  const ctx = makeContext();
+  ctx.sandbox.reportConnection(false);
+  ctx.sandbox.reportConnection(true);
+  ctx.sandbox.reportConnection(true);
+  ctx.sandbox.reportConnection(false);
+  ctx.sandbox.reportConnection(false);
+  const status = ctx.messages.filter((m) => m.type === "SERVICE_CONNECTION_STATUS");
+  assert.equal(status.length, 2);
+  assert.equal(status[0].connected, true);
+  assert.equal(status[1].connected, false);
+  assert.equal(ctx.sandbox.liveConnected, false);
+});
+
+await acheck("connection status: throwing or rejecting sendMessage does not throw", async () => {
+  const ctx = makeContext();
+  ctx.sandbox.chrome.runtime.sendMessage = () => { throw new Error("no receiver"); };
+  ctx.sandbox.reportConnection(true);
+  assert.equal(ctx.sandbox.liveConnected, true);
+  ctx.sandbox.chrome.runtime.sendMessage = () => Promise.reject(new Error("no receiver"));
+  ctx.sandbox.reportConnection(false);
+  assert.equal(ctx.sandbox.liveConnected, false);
+  await flush();
+});
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 if (failures.length) {
   console.log("Failures:");
