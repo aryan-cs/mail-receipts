@@ -41,7 +41,7 @@ function between(startMarker, endMarker) {
 }
 
 // Context 1: real handleServiceMessage SERVICE_LIST handling.
-const listSrc = between("async function handleServiceMessage(message) {", "\nchrome.runtime.onMessage");
+const listSrc = between("async function handleServiceMessage(message, sender) {", "\nchrome.runtime.onMessage");
 const listSandbox = {
   console,
   JSON,

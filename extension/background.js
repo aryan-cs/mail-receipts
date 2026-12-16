@@ -507,7 +507,9 @@ async function flushSentMarks() {
           method: "POST",
           body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients, ...(mark.scheduledAt ? { scheduledAt: mark.scheduledAt } : {}), ...(mark.rfcMessageId ? { rfcMessageId: mark.rfcMessageId } : {}) })
         }, config);
-        results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null, rfcMessageId: payload.rfcMessageId ?? mark.rfcMessageId ?? null };
+        // Use only the server's rfcMessageId; do not fall back to the queued mark.
+        // If the server returns no rfcMessageId, the result should be null.
+        results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null, rfcMessageId: payload.rfcMessageId ?? null };
         // Persist the removal before dropping the in-memory mark. If the
         // storage write throws, the outer catch keeps the mark queued in
         // both places and the retry alarm below stays set.
@@ -554,7 +556,18 @@ async function queueSentMark(message) {
   const key = `${config.serviceUrl}\n${message.id}`;
   await serializeSentQueue(async () => {
     const marks = await pendingSentMarks();
-    marks[key] = { id: message.id, subject, recipients, config, ...(scheduledAt ? { scheduledAt } : {}), ...(rfcMessageId ? { rfcMessageId } : {}) };
+    const existing = marks[key];
+    // Preserve existing rfcMessageId and scheduledAt if new message doesn't provide them.
+    const preservedRfc = existing?.rfcMessageId && !rfcMessageId ? existing.rfcMessageId : (rfcMessageId || null);
+    const preservedScheduled = existing?.scheduledAt && !scheduledAt ? existing.scheduledAt : (scheduledAt || null);
+    marks[key] = {
+      id: message.id,
+      subject,
+      recipients,
+      config,
+      ...(preservedScheduled ? { scheduledAt: preservedScheduled } : {}),
+      ...(preservedRfc ? { rfcMessageId: preservedRfc } : {})
+    };
     await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
     await setSentAlarm(true);
   });

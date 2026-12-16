@@ -109,11 +109,11 @@ function marksLeft() { return store.pendingSentMarks || {}; }
   sandbox.__handler = async (url, options) => { bodies.push(options.body); const e = new Error('offline'); e.status = 503; throw e; };
   const longRecipients = ['ok@example.com', 42, null, 'x'.repeat(400), ...Array.from({ length: 105 }, (_, i) => 'r' + i + '@example.com')];
   const queued = await sandbox.queueSentMark({ id: 'msg-2', subject: 's'.repeat(1200), recipients: longRecipients, scheduledAt: 'not-a-date', rfcMessageId: '  <a@example.com>  ' });
-  const storedMark = marksLeft()[MARK_URL + '\nmsg-2'];
+  const storedMark1 = marksLeft()[MARK_URL + '\nmsg-2'];
   check('queued mark returned while flush is transient', !!queued && queued.queued === true && queued.sentAt === null, JSON.stringify(queued));
-  check('queue sanitizes subject to 998', !!storedMark && storedMark.subject.length === 998, storedMark && storedMark.subject.length);
-  check('queue filters and caps recipients', !!storedMark && storedMark.recipients.length === 100 && storedMark.recipients[0] === 'ok@example.com' && storedMark.recipients[1].length === 320 && storedMark.recipients.every(v => typeof v === 'string'), storedMark && storedMark.recipients.length + '/' + (storedMark.recipients[1] || '').length);
-  check('queue drops invalid scheduledAt and trims rfc id', !!storedMark && !('scheduledAt' in storedMark) && storedMark.rfcMessageId === '<a@example.com>', storedMark && storedMark.rfcMessageId);
+  check('queue sanitizes subject to 998', !!storedMark1 && storedMark1.subject.length === 998, storedMark1 && storedMark1.subject.length);
+  check('queue filters and caps recipients', !!storedMark1 && storedMark1.recipients.length === 100 && storedMark1.recipients[0] === 'ok@example.com' && storedMark1.recipients[1].length === 320 && storedMark1.recipients.every(v => typeof v === 'string'), storedMark1 && storedMark1.recipients.length + '/' + (storedMark1.recipients[1] || '').length);
+  check('queue drops invalid scheduledAt and trims rfc id', !!storedMark1 && !('scheduledAt' in storedMark1) && storedMark1.rfcMessageId === '<a@example.com>', storedMark1 && storedMark1.rfcMessageId);
   store.pendingSentMarks = {};
   bodies.length = 0;
   sandbox.__handler = async (url, options) => { bodies.push(options.body); return { id: 'msg-3', sentAt: '2026-12-20T15:00:00.000Z' }; };
@@ -121,6 +121,69 @@ function marksLeft() { return store.pendingSentMarks || {}; }
   const sentBody = JSON.parse(bodies[0] || '{}');
   check('queue normalizes valid scheduledAt into flush body', sentBody.scheduledAt === '2026-12-20T15:00:00.000Z', bodies[0]);
   check('queued send returns confirmed sentAt', !!sent && sent.sentAt === '2026-12-20T15:00:00.000Z', JSON.stringify(sent));
+
+  // RFC ID and scheduledAt preservation: a later queueSentMark without
+  // these fields must not overwrite an earlier queued mark that had them.
+  store.pendingSentMarks = {};
+  sandbox.__currentConfig = { serviceUrl: MARK_URL, apiToken: 'tok' };
+  const bodiesRfc = [];
+  sandbox.__handler = async (url, options) => {
+    bodiesRfc.push(options.body);
+    const e = new Error('offline');
+    e.status = 503;
+    throw e;
+  };
+  // First queue WITH rfcMessageId and scheduledAt
+  await sandbox.queueSentMark({
+    id: 'msg-4',
+    subject: 'Has RFC',
+    recipients: ['a@example.com'],
+    scheduledAt: '2026-12-20T15:00:00Z',
+    rfcMessageId: '<original-rfc@example.com>'
+  });
+  let storedMarkRfc = marksLeft()[MARK_URL + '\nmsg-4'];
+  check('first queue stores RFC and scheduledAt',
+    !!storedMarkRfc && storedMarkRfc.rfcMessageId === '<original-rfc@example.com>' && storedMarkRfc.scheduledAt === '2026-12-20T15:00:00.000Z',
+    JSON.stringify(storedMarkRfc));
+  
+  // Second queue WITHOUT rfcMessageId and scheduledAt - should preserve the first ones
+  await sandbox.queueSentMark({
+    id: 'msg-4',
+    subject: 'Has RFC updated',
+    recipients: ['a@example.com']
+  });
+  storedMarkRfc = marksLeft()[MARK_URL + '\nmsg-4'];
+  check('second queue preserves RFC and scheduledAt',
+    !!storedMarkRfc && storedMarkRfc.rfcMessageId === '<original-rfc@example.com>' && storedMarkRfc.scheduledAt === '2026-12-20T15:00:00.000Z',
+    JSON.stringify(storedMarkRfc));
+  check('second queue body preserves RFC and scheduledAt in flush',
+    bodiesRfc[1] && JSON.parse(bodiesRfc[1]).rfcMessageId === '<original-rfc@example.com>' && JSON.parse(bodiesRfc[1]).scheduledAt === '2026-12-20T15:00:00.000Z',
+    bodiesRfc[1]);
+
+  // flushSentMarks must report only what the server confirmed, not fall back to queued mark
+  store.pendingSentMarks = {};
+  sandbox.__currentConfig = { serviceUrl: MARK_URL, apiToken: 'tok' };
+  const serverReturned = { id: 'msg-5', sentAt: '2026-12-15T18:20:00.000Z', rfcMessageId: '<server-rfc@example.com>' };
+  sandbox.__handler = async () => serverReturned;
+  seedMark({ serviceUrl: MARK_URL, apiToken: 'old-token' });
+  // Overwrite the stored mark with a DIFFERENT rfcMessageId to test that flush reports server's value
+  const key5 = MARK_URL + '\nmsg-1';
+  marksLeft()[key5].rfcMessageId = '<queued-rfc@example.com>';
+  results = await sandbox.flushSentMarks();
+  check('flush reports server rfcMessageId, not queued fallback',
+    results[key5] && results[key5].rfcMessageId === '<server-rfc@example.com>',
+    JSON.stringify(results[key5]));
+
+  // Server returns NO rfcMessageId - flush should not fall back to queued one
+  store.pendingSentMarks = {};
+  sandbox.__currentConfig = { serviceUrl: MARK_URL, apiToken: 'tok' };
+  sandbox.__handler = async () => ({ id: 'msg-6', sentAt: '2026-12-15T18:25:00.000Z' }); // no rfcMessageId
+  seedMark({ serviceUrl: MARK_URL, apiToken: 'old-token' });
+  marksLeft()[key5].rfcMessageId = '<queued-rfc@example.com>';
+  results = await sandbox.flushSentMarks();
+  check('flush reports null when server returns no rfcMessageId (no fallback)',
+    results[key5] && (results[key5].rfcMessageId === null || results[key5].rfcMessageId === undefined),
+    JSON.stringify(results[key5]));
 
   // A storage write that fails after the POST succeeds must not clear
   // the retry alarm while storage still holds the mark. The in-memory
