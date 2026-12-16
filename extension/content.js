@@ -1393,6 +1393,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   }
 
 
+
+  function extractPermMsgId(text) {
+    const match = String(text || '').match(/\b(msg-[af]:[A-Za-z0-9._:-]+)\b/i);
+    return match ? match[1] : null;
+  }
+
   function extractRfcMessageId(text) {
     const value = String(text || '')
       .replace(/&lt;/gi, '<')
@@ -1489,6 +1495,12 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       if (directUrl) {
         try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
         return directUrl;
+      }
+      const menuPermMsgId = extractPermMsgId(htmlAfterMenu);
+      const menuIk = extractGmailIkFromUrl(htmlAfterMenu) || gmailIkValue();
+      if (menuPermMsgId && menuIk) {
+        try { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); } catch (_) {}
+        return `${window.location.origin}/mail/u/0/?ik=${menuIk}&view=om&permmsgid=${encodeURIComponent(menuPermMsgId)}`;
       }
       const menuItems = Array.from(document.querySelectorAll('a, button, div, span, [role="menuitem"], [aria-label], [data-tooltip]'));
       const showOriginal = menuItems.find(el => {
