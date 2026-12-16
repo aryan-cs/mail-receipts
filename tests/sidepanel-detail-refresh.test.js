@@ -43,6 +43,8 @@ async function launch() {
       window.__tabQueries = 0;
       window.__tabActivatedListeners = [];
       window.__tabUpdatedListeners = [];
+      window.__settingsUpdates = [];
+      window.__settingsError = null;
       window.__listError = null;
       window.__mvListeners = [];
       const settings = { globalTrackingEnabled: true, linkTrackingEnabled: true, reminder24Enabled: true, reminder48Enabled: true, reminder72Enabled: true, autoTrackEnabled: true, timezone: 'America/New_York', locale: 'en-US' };
@@ -59,7 +61,7 @@ async function launch() {
             }
             if (type === 'SERVICE_DETAIL') { window.__detailCalls += 1; return { ok: true, data: JSON.parse(JSON.stringify(window.__detail)) }; }
             if (type === 'SERVICE_GET_SETTINGS') return { ok: true, data: { ...settings } };
-            if (type === 'SERVICE_UPDATE_SETTINGS') return { ok: true, data: { ...settings, ...(msg.settings || {}) } };
+            if (type === 'SERVICE_UPDATE_SETTINGS') { window.__settingsUpdates.push(msg.settings || {}); if (window.__settingsError) return window.__settingsError; return { ok: true, data: { ...settings, ...(msg.settings || {}) } }; }
             return { ok: true, data: {} };
           },
           onMessage: { addListener: (fn) => { window.__mvListeners.push(fn); } }
@@ -190,6 +192,28 @@ async function launch() {
     await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
     await page.waitForFunction((before) => window.__listCalls > before, listCalls, { timeout: 8000 });
     check('returning to the panel refreshes service rows', true);
+
+    // Settings switches are wired to SERVICE_UPDATE_SETTINGS: a change
+    // saves and shows Saved, and a failed save reverts the switch.
+    await page.evaluate(() => {
+      const t = document.querySelector('#reminder48Toggle');
+      t.checked = false;
+      t.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('#trackingPrefsMessage')?.textContent.includes('Saved.'), null, { timeout: 5000 });
+    const sentUpdate = await page.evaluate(() => window.__settingsUpdates[window.__settingsUpdates.length - 1] || null);
+    check('reminder toggle change saves the new value', !!sentUpdate && sentUpdate.reminder48Enabled === false, JSON.stringify(sentUpdate));
+
+    await page.evaluate(() => {
+      window.__settingsError = { ok: false, error: 'Could not save preference.', status: 500 };
+      const t = document.querySelector('#reminder24Toggle');
+      t.checked = false;
+      t.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelector('#trackingPrefsMessage')?.textContent.includes('Could not save preference.'), null, { timeout: 5000 });
+    const reverted = await page.evaluate(() => document.querySelector('#reminder24Toggle')?.checked === true);
+    check('failed settings save reverts the toggle and shows the error', reverted);
+    await page.evaluate(() => { window.__settingsError = null; });
 
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-sidepanel-detail-refresh.png', fullPage: true });
