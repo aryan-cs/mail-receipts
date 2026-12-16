@@ -758,9 +758,15 @@ export default {
     }
     const clickMatch = url.pathname.match(/^\/r\/([0-9a-f-]{36})$/i);
     if (request.method === 'GET' && clickMatch) {
-      const link = await env.DB.prepare(`SELECT l.id, l.message_id, l.url, m.sent_at, m.subject, m.recipients
-        FROM links l JOIN messages m ON m.id = l.message_id WHERE l.id = ?`)
-        .bind(clickMatch[1]).first();
+      let link;
+      try {
+        link = await env.DB.prepare(`SELECT l.id, l.message_id, l.url, m.sent_at, m.subject, m.recipients
+          FROM links l JOIN messages m ON m.id = l.message_id WHERE l.id = ?`)
+          .bind(clickMatch[1]).first();
+      } catch (error) {
+        console.error('Click lookup failed', error);
+        return json({ error: 'Service unavailable' }, 503);
+      }
       if (!link) return json({ error: 'Not found' }, 404);
       // Self-addressed messages (every recipient is the account owner) do
       // not record clicks, mirroring the pixel route: the only person who
@@ -888,7 +894,7 @@ export default {
         if (!rfcMessageId) return json({ error: 'Invalid rfcMessageId' }, 400);
       }
       const stamp = scheduledAt || now();
-      const subject = body.subject?.trim() ?? null;
+      const subject = body.subject?.trim() || null;
       const recipients = body.recipients?.length ? body.recipients.map(x => x.trim()) : null;
       const reminderSettings = await getSettings(env);
       const enabledReminders = REMINDERS.filter(([kind]) => reminderSettings[REMINDER_SETTING[kind]]);
@@ -897,6 +903,14 @@ export default {
           recipients = COALESCE(?, recipients), rfc_message_id = COALESCE(?, rfc_message_id)
           WHERE id = ? AND sent_at IS NULL`)
           .bind(stamp, subject, recipients ? JSON.stringify(recipients) : null, rfcMessageId, id),
+        // Retries never move sent_at, but may fill fields still empty locally:
+        // a blank stored subject, missing recipients, or a missing RFC id.
+        env.DB.prepare(`UPDATE messages SET
+          subject = CASE WHEN coalesce(subject, '') = '' THEN coalesce(?, subject) ELSE subject END,
+          recipients = CASE WHEN recipients IS NULL THEN coalesce(?, recipients) ELSE recipients END,
+          rfc_message_id = COALESCE(rfc_message_id, ?)
+          WHERE id = ?`)
+          .bind(subject, recipients ? JSON.stringify(recipients) : null, rfcMessageId, id),
         ...enabledReminders.map(([kind, hours]) => env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
           (id, message_id, kind, due_at, next_attempt_at)
           SELECT ?, id, ?, strftime('%Y-%m-%dT%H:%M:%fZ', sent_at, ?),

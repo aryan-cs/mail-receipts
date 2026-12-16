@@ -122,6 +122,21 @@ async function main() {
   const futureRetry = new Date(Date.now() + 3600e3).toISOString();
   r = await api('/api/messages/' + msg.id + '/sent', { method: 'POST', body: { scheduledAt: futureRetry } });
   check('idempotent retry preserves sentAt', r.json && r.json.sentAt === firstSentAt, JSON.stringify(r.json));
+  // Retry backfills a still-blank subject but never clears a filled one
+  r = await api('/api/messages/' + msg.id + '/sent', { method: 'POST', body: { subject: 'Backfilled subject' } });
+  d = await detail(msg.id);
+  check('retry backfills blank subject', d.subject === 'Backfilled subject', d.subject);
+  r = await api('/api/messages/' + msg.id + '/sent', { method: 'POST', body: { subject: '' } });
+  d = await detail(msg.id);
+  check('empty retry subject does not clear stored subject', d.subject === 'Backfilled subject', d.subject);
+  // RFC id backfills when missing and never overwrites once set
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'RFC backfill test', recipients: ['rfc@example.com'] } });
+  const rfcMsg = r.json;
+  await api('/api/messages/' + rfcMsg.id + '/sent', { method: 'POST', body: {} });
+  r = await api('/api/messages/' + rfcMsg.id + '/sent', { method: 'POST', body: { rfcMessageId: '<retry@example.com>' } });
+  check('retry backfills rfc id', r.json && r.json.rfcMessageId === '<retry@example.com>', JSON.stringify(r.json));
+  r = await api('/api/messages/' + rfcMsg.id + '/sent', { method: 'POST', body: { rfcMessageId: '<other@example.com>' } });
+  check('second rfc retry keeps first id', r.json && r.json.rfcMessageId === '<retry@example.com>', JSON.stringify(r.json));
 
   // Redirect after sent: exact URL incl query/fragment, click persisted
   red = await fetch(BASE + '/r/' + link1.id, { redirect: 'manual' });
