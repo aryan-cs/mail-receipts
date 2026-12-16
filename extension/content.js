@@ -1452,11 +1452,61 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   }
 
 
+
+  function extractGmailOriginalUrl(text) {
+    const value = String(text || '')
+      .replace(/&amp;/gi, '&')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;/gi, "'")
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>');
+    const full = value.match(/https?:\/\/mail\.google\.com\/mail\/u\/0\/\?[^"'\s>]*view=om[^"'\s>]*/i);
+    if (full) return full[0];
+    const relative = value.match(/\/mail\/u\/0\/\?[^"'\s>]*view=om[^"'\s>]*/i);
+    if (relative) {
+      try { return new URL(relative[0], window.location.origin).toString(); } catch (_) { return relative[0]; }
+    }
+    return null;
+  }
+
+  async function showOriginalUrlFromUi(container) {
+    try {
+      const roots = [];
+      let node = container;
+      for (let depth = 0; node && depth < 10; depth += 1, node = node.parentElement) roots.push(node);
+      let moreButton = null;
+      for (const root of roots) {
+        if (!root || !root.querySelector) continue;
+        moreButton = root.querySelector('[aria-label="More message options"]');
+        if (moreButton) break;
+      }
+      if (!moreButton) moreButton = document.querySelector('[aria-label="More message options"]');
+      if (!moreButton) return null;
+      moreButton.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, composed: true }));
+      await new Promise(resolve => setTimeout(resolve, 150));
+      const url = extractGmailOriginalUrl(document.documentElement && document.documentElement.innerHTML);
+      try {
+        document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+      } catch (_) {}
+      return url;
+    } catch (_) {
+      return null;
+    }
+  }
+
   async function fetchRfcMessageIdFromGmail(container) {
     try {
       const localHtml = (container && container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
       const localRfc = extractRfcMessageId(localHtml);
       if (localRfc) return localRfc;
+      const originalUrl = await showOriginalUrlFromUi(container);
+      if (originalUrl) {
+        const response = await fetch(originalUrl, { credentials: 'include' });
+        if (response && response.ok) {
+          const fetched = extractRfcMessageId(await response.text());
+          if (fetched) return fetched;
+        }
+      }
       const permMsgId = gmailPermMsgIdFor(container);
       if (!permMsgId) return null;
       const current = new URL(window.location.href);
