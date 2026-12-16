@@ -466,13 +466,17 @@ await acheck("config status: local HTTP service reports delivery unsupported war
   assert.match(res.responses[0].data.deliveryWarning, /Local services cannot receive tracking pixels/);
 });
 
-await acheck("config status: malformed stored URL surfaces an error instead of defaults", async () => {
+await acheck("config status: malformed stored URL is treated as unconfigured defaults", async () => {
   const ctx = makeContext();
   await flush();
   ctx.store.serviceConfig = { serviceUrl: "not a url", apiToken: "tok" };
   const res = send(ctx, { type: "SERVICE_GET_CONFIG" }, extSender);
   await flush();
-  assert.equal(res.responses[0].ok, false);
+  assert.equal(res.responses[0].ok, true);
+  assert.equal(res.responses[0].data.serviceUrl, "");
+  assert.equal(res.responses[0].data.hasApiToken, false);
+  assert.equal(res.responses[0].data.permissionGranted, false);
+  assert.equal(res.responses[0].data.deliverySupported, false);
 });
 
 console.log("\n" + passed + " passed, " + failed + " failed");

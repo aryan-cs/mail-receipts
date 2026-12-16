@@ -76,6 +76,11 @@ async function readServiceConfig() {
   if (!config || typeof config.serviceUrl !== "string" || typeof config.apiToken !== "string") {
     return null;
   }
+  try {
+    normalizeServiceUrl(config.serviceUrl);
+  } catch {
+    return null;
+  }
   return config;
 }
 

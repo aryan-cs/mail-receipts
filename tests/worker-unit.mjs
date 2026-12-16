@@ -118,6 +118,21 @@ check('best-time DB failure falls back empty', failedBest.sampleSize === 0 && fa
 const failedCal = await getCalendar(throwEnv, 0, '2026-01-05', null);
 check('calendar DB failure returns an empty week', failedCal.days.length === 7 && failedCal.days.every(d => d.sentCount === 0 && d.openCount === 0 && d.scheduledCount === 0), failedCal.weekStart);
 
+// Current-week past-slot checks must use the IANA zone when one is known:
+// at 13:30Z on Monday 2026-01-05 it is 8:30 EST, so the 9am zone slot is
+// still in the future, while the legacy zero-offset path treats 9am UTC
+// as already past and moves on to Tuesday.
+const realDateNow = Date.now;
+try {
+  Date.now = () => Date.parse('2026-01-05T13:30:00.000Z');
+  const zoneNowCal = await getCalendar(calEnv([], []), 0, '2026-01-05', 'America/New_York');
+  check('calendar zone current-week slot uses zone time', zoneNowCal.suggestions[0] && zoneNowCal.suggestions[0].date === '2026-01-05' && zoneNowCal.suggestions[0].hour === 9 && zoneNowCal.suggestions[0].source === 'fallback', JSON.stringify(zoneNowCal.suggestions[0]));
+  const legacyNowCal = await getCalendar(calEnv([], []), 0, '2026-01-05', null);
+  check('calendar legacy current-week slot uses fixed offset', legacyNowCal.suggestions[0] && legacyNowCal.suggestions[0].date === '2026-01-06' && legacyNowCal.suggestions[0].hour === 9, JSON.stringify(legacyNowCal.suggestions[0]));
+} finally {
+  Date.now = realDateNow;
+}
+
 // Token comparison: exact matches pass, everything else fails closed.
 check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
 check('token different same length', tokenEquals('test-token-locam', 'test-token-local') === false);

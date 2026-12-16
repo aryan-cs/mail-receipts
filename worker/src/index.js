@@ -426,6 +426,18 @@ function zonedLocalParts(ms, timeZone){
 function analyticsLocalParts(ms, offset, timeZone){
   return timeZone ? zonedLocalParts(ms, timeZone) : localParts(ms, offset);
 }
+function zonedSlotUtcMs(parts, hour, timeZone){
+  const targetAsUtc = Date.UTC(parts[0], parts[1] - 1, parts[2], hour, 0, 0);
+  let utcMs = targetAsUtc;
+  for (let i = 0; i < 2; i += 1) {
+    const local = zonedLocalParts(utcMs, timeZone);
+    const offsetMs = Date.UTC(local.year, local.month - 1, local.day, local.hour, local.minute, 0, 0) - utcMs;
+    const nextUtcMs = targetAsUtc - offsetMs;
+    if (nextUtcMs === utcMs) break;
+    utcMs = nextUtcMs;
+  }
+  return utcMs;
+}
 async function resolveAnalyticsTimeZone(env, tzParam){
   if (typeof tzParam === 'string' && isValidTimeZoneName(tzParam.trim())) return tzParam.trim();
   try {
@@ -443,7 +455,7 @@ function mondayOf(dateStr){
 }
 async function getCalendar(env, offsetMinutes, dateStr, timeZone = null){
   const offset = Number.isFinite(offsetMinutes)?Math.max(-720,Math.min(840,Math.trunc(offsetMinutes))):0;
-  const nowLocal = localParts(Date.now(), offset);
+  const nowLocal = analyticsLocalParts(Date.now(), offset, timeZone);
   const wanted = (typeof dateStr==='string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) && mondayOf(dateStr)) ? mondayOf(dateStr) : mondayOf(nowLocal.dateStr);
   let openedRows=[], msgRows=[];
   try{ openedRows=(await env.DB.prepare('SELECT opened_at FROM open_events ORDER BY opened_at DESC LIMIT 5000').all()).results||[]; }catch{ openedRows=[]; }
@@ -478,6 +490,7 @@ async function getCalendar(env, offsetMinutes, dateStr, timeZone = null){
   const slotInPast = (dateStr, hour) => {
     if (!isCurrentWeek) return false;
     const parts = dateStr.split('-').map(Number);
+    if (timeZone) return zonedSlotUtcMs(parts, hour, timeZone) <= Date.now();
     return Date.UTC(parts[0], parts[1] - 1, parts[2], hour, 0, 0) - offset * 60000 <= Date.now();
   };
   if(a.useHistory){
