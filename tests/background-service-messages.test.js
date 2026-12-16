@@ -130,6 +130,239 @@ await acheck("list: unconfigured service throws configure-first", async () => {
   await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_LIST" }), /Configure your tracking service first/);
 });
 
+// More real handleServiceMessage cases: create, settings, detail, best time.
+listSandbox.deliverySupported = () => true;
+listSandbox.isValidTimeZoneName = (tz) => ["UTC", "America/New_York", "Europe/London"].includes(tz);
+listSandbox.isValidLocaleTag = (tag) => /^[a-z]{2}(-[A-Z]{2})?$/.test(tag);
+listSandbox.syncLocaleSettings = () => Promise.resolve(null);
+listSandbox.analyticsZoneParam = () => "";
+listSandbox.readServiceConfig = async () => null;
+
+await acheck("create: sanitizes subject, recipients, links, and returned links", async () => {
+  let body = null;
+  listSandbox.serviceRequest = async (path, opts) => {
+    body = JSON.parse(opts.body);
+    return {
+      id: "m1",
+      pixelUrl: "https://svc.example/p/m1",
+      links: [
+        { id: "l1", url: "https://a.example", redirectUrl: "https://svc.example/r/l1", extra: "drop" },
+        { id: 5, url: "https://bad.example", redirectUrl: "https://svc.example/r/bad" },
+        { url: "https://noid.example", redirectUrl: "https://svc.example/r/noid" },
+      ],
+    };
+  };
+  const recipients = ["a@example.com", 42, "b".repeat(400)];
+  for (let i = 0; i < 105; i += 1) recipients.push("r" + i + "@example.com");
+  const links = ["https://ok.example", "x".repeat(3000), 7];
+  for (let i = 0; i < 55; i += 1) links.push("https://l" + i + ".example");
+  const result = await listSandbox.handleServiceMessage({
+    type: "SERVICE_CREATE",
+    subject: "S".repeat(1200),
+    recipients,
+    links,
+    clientRequestId: "cid-123",
+  });
+  assert.equal(body.subject.length, 998);
+  assert.equal(body.recipients.length, 100);
+  assert.equal(body.recipients[0], "a@example.com");
+  assert.equal(body.recipients[1].length, 320);
+  assert.equal(body.links.length, 50);
+  assert.equal(body.links[0], "https://ok.example");
+  assert.equal(body.clientRequestId, "cid-123");
+  assert.equal(result.id, "m1");
+  assert.equal(result.links.length, 1);
+  assert.deepEqual(Object.keys(result.links[0]).sort(), ["id", "redirectUrl", "url"]);
+});
+
+await acheck("create: no clientRequestId omits the key from the body", async () => {
+  let body = null;
+  listSandbox.serviceRequest = async (path, opts) => {
+    body = JSON.parse(opts.body);
+    return { id: "m2", pixelUrl: "https://svc.example/p/m2", links: [] };
+  };
+  await listSandbox.handleServiceMessage({
+    type: "SERVICE_CREATE",
+    subject: "hi",
+    recipients: ["a@example.com"],
+    links: [],
+  });
+  assert.ok(!("clientRequestId" in body));
+});
+
+await acheck("create: no string recipients throws before any request", async () => {
+  let calls = 0;
+  listSandbox.serviceRequest = async () => {
+    calls += 1;
+    return { id: "m3", pixelUrl: "https://svc.example/p/m3" };
+  };
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_CREATE", subject: "hi", recipients: [42, null], links: [] }),
+    /at least one recipient/
+  );
+  assert.equal(calls, 0);
+});
+
+await acheck("create: missing pixel in payload throws", async () => {
+  listSandbox.serviceRequest = async () => ({});
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_CREATE", subject: "hi", recipients: ["a@example.com"], links: [] }),
+    /tracking pixel/
+  );
+});
+
+await acheck("create: local-only service URL throws before any request", async () => {
+  let calls = 0;
+  listSandbox.deliverySupported = () => false;
+  listSandbox.readServiceConfig = async () => ({ serviceUrl: "http://localhost:8799", apiToken: "t" });
+  listSandbox.serviceRequest = async () => {
+    calls += 1;
+    return { id: "m4", pixelUrl: "https://svc.example/p/m4" };
+  };
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_CREATE", subject: "hi", recipients: ["a@example.com"], links: [] }),
+    /Local services cannot/
+  );
+  assert.equal(calls, 0);
+  listSandbox.deliverySupported = () => true;
+  listSandbox.readServiceConfig = async () => null;
+});
+
+await acheck("update settings: keeps booleans, trims timezone and locale, drops the rest", async () => {
+  let sentPath = null;
+  let body = null;
+  listSandbox.serviceRequest = async (path, opts) => {
+    sentPath = path;
+    body = JSON.parse(opts.body);
+    return { settings: { globalTrackingEnabled: true, stored: true } };
+  };
+  const result = await listSandbox.handleServiceMessage({
+    type: "SERVICE_UPDATE_SETTINGS",
+    settings: {
+      globalTrackingEnabled: true,
+      reminder24Enabled: false,
+      autoTrackEnabled: "yes",
+      bogus: true,
+      timezone: "  America/New_York  ",
+      locale: " en-US ",
+    },
+  });
+  assert.equal(sentPath, "/api/settings");
+  assert.equal(body.globalTrackingEnabled, true);
+  assert.equal(body.reminder24Enabled, false);
+  assert.ok(!("autoTrackEnabled" in body));
+  assert.ok(!("bogus" in body));
+  assert.equal(body.timezone, "America/New_York");
+  assert.equal(body.locale, "en-US");
+  assert.equal(result.stored, true);
+});
+
+await acheck("update settings: invalid timezone throws before any request", async () => {
+  let calls = 0;
+  listSandbox.serviceRequest = async () => {
+    calls += 1;
+    return {};
+  };
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_UPDATE_SETTINGS", settings: { timezone: "Mars/Olympus" } }),
+    /Invalid timezone/
+  );
+  assert.equal(calls, 0);
+});
+
+await acheck("update settings: invalid locale throws before any request", async () => {
+  let calls = 0;
+  listSandbox.serviceRequest = async () => {
+    calls += 1;
+    return {};
+  };
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_UPDATE_SETTINGS", settings: { locale: "!!!" } }),
+    /Invalid locale/
+  );
+  assert.equal(calls, 0);
+});
+
+await acheck("update settings: empty or all-invalid patch throws", async () => {
+  let calls = 0;
+  listSandbox.serviceRequest = async () => {
+    calls += 1;
+    return {};
+  };
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_UPDATE_SETTINGS", settings: {} }),
+    /No valid settings/
+  );
+  await assert.rejects(
+    () => listSandbox.handleServiceMessage({ type: "SERVICE_UPDATE_SETTINGS", settings: { globalTrackingEnabled: "true" } }),
+    /No valid settings/
+  );
+  assert.equal(calls, 0);
+});
+
+await acheck("update settings: payload without settings returns the sent patch", async () => {
+  listSandbox.serviceRequest = async () => ({});
+  const result = await listSandbox.handleServiceMessage({
+    type: "SERVICE_UPDATE_SETTINGS",
+    settings: { timezone: "Europe/London" },
+  });
+  assert.equal(result.timezone, "Europe/London");
+  assert.equal(Object.keys(result).length, 1);
+});
+
+await acheck("get settings: returns stored settings object", async () => {
+  listSandbox.serviceRequest = async () => ({ settings: { globalTrackingEnabled: false } });
+  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_GET_SETTINGS" });
+  assert.equal(result.globalTrackingEnabled, false);
+});
+
+await acheck("get settings: missing settings returns empty object", async () => {
+  listSandbox.serviceRequest = async () => ({});
+  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_GET_SETTINGS" });
+  assert.equal(Object.keys(result).length, 0);
+});
+
+await acheck("detail and links: missing id throws without any request", async () => {
+  let calls = 0;
+  listSandbox.serviceRequest = async () => {
+    calls += 1;
+    return {};
+  };
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_DETAIL" }), /Missing tracking record id/);
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_LINKS", id: "" }), /Missing tracking record id/);
+  assert.equal(calls, 0);
+});
+
+await acheck("best time: clamps offset, sanitizes suggestions, caps at five", async () => {
+  let seenPath = null;
+  const suggestions = [];
+  for (let i = 0; i < 7; i += 1) suggestions.push({ date: "2026-12-2" + i, hour: 25, minute: 15, weekday: 3, opens: 4, source: "history", label: "L" + i });
+  suggestions.push({ date: 5, hour: 9 });
+  listSandbox.serviceRequest = async (path) => {
+    seenPath = path;
+    return { source: "history", sampleSize: "x", suggestions };
+  };
+  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME", utcOffsetMinutes: 9999 });
+  assert.ok(seenPath.startsWith("/api/analytics/best-time?utcOffsetMinutes=840"), seenPath);
+  assert.equal(result.source, "history");
+  assert.equal(result.sampleSize, 0);
+  assert.equal(result.suggestions.length, 5);
+  assert.equal(result.suggestions[0].hour, 23);
+  assert.equal(result.suggestions[0].minute, 15);
+});
+
+await acheck("best time: unknown source falls back and non-numeric offset becomes zero", async () => {
+  let seenPath = null;
+  listSandbox.serviceRequest = async (path) => {
+    seenPath = path;
+    return { source: "other", sampleSize: 12, suggestions: [] };
+  };
+  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME", utcOffsetMinutes: "abc" });
+  assert.ok(seenPath.startsWith("/api/analytics/best-time?utcOffsetMinutes=0"), seenPath);
+  assert.equal(result.source, "fallback");
+  assert.equal(result.sampleSize, 12);
+});
+
 // Context 2: real normalizeServiceUrl + isLocalHttp + configureService.
 const configureSrc =
   between("function normalizeServiceUrl(value) {", "\nasync function readServiceConfig()") +
