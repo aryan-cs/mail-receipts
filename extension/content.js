@@ -1106,6 +1106,27 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   // may still claim the message if it is the ONLY record passing subject
   // plus recipient evidence. Several candidates stay untracked.
 
+
+  // Final opened-thread fallback: if Gmail omits recipient evidence from the
+  // collapsed header, but the normalized subject maps to exactly one record in
+  // the relevant sent/scheduled set, use that one record instead of leaving the
+  // thread untracked.
+  function uniqueSubjectRecord(descriptor, kind, nowMs) {
+    try {
+      const needle = rowSubjectNeedle(descriptor.subject);
+      const matches = ownRows.filter(record => {
+        if (!record || typeof record !== 'object') return false;
+        const meta = ownRecordMeta(record);
+        if (meta.subject !== needle) return false;
+        const sentMs = meta.sentMs;
+        if (kind === 'scheduled') return !(Number.isFinite(sentMs) && sentMs <= nowMs);
+        if (Number.isFinite(sentMs)) return sentMs <= nowMs;
+        return Number.isFinite(meta.createdMs) && meta.createdMs <= nowMs + 5 * 60 * 1000;
+      });
+      return matches.length === 1 ? matches[0] : null;
+    } catch (_) { return null; }
+  }
+
   function uniqueThreadRecord(descriptor, kind, nowMs) {
     try {
       const needle = rowSubjectNeedle(descriptor.subject);
@@ -1515,6 +1536,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
             }
             if (!found) found = uniqueThreadRecord(attempt, kind, nowMs);
             if (!found) found = lookupListMatch(attempt, kind, nowMs);
+            if (!found) found = uniqueSubjectRecord(attempt, kind, nowMs);
             if (found && !usedThreadRecords.has(found)) {
               record = found;
               resolvedSubject = attempt.subject;
