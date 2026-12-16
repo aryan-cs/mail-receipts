@@ -415,17 +415,37 @@ async function getCalendar(env, offsetMinutes, dateStr){
     const p=localParts(ms,offset); const day=byDate.get(p.dateStr); if(!day) continue;
     day.openCount++; day.opensByHour[p.hour]++;
   }
-  // suggestions reuse analysis: prefer history combos, else fallback weekday 9am in/after this week
+  // Suggestions: prefer history combos, else fallback weekday 9am slots.
+  // For the current week, never suggest a slot that has already passed
+  // (getBestTime enforces the same future-only rule via nextOccurrence).
+  // Past and future weeks are unaffected: every slot in a future week is
+  // future, and past weeks keep their historical suggestions as data.
   const suggestions=[];
+  const isCurrentWeek = wanted === mondayOf(nowLocal.dateStr);
+  const slotInPast = (dateStr, hour) => {
+    if (!isCurrentWeek) return false;
+    const parts = dateStr.split('-').map(Number);
+    return Date.UTC(parts[0], parts[1] - 1, parts[2], hour, 0, 0) - offset * 60000 <= Date.now();
+  };
   if(a.useHistory){
     for(const c of a.combos){
-      // next occurrence at/after week start that is future
-      for(const day of days){ if(day.weekday===c.weekday){ suggestions.push({date:day.date,hour:c.hour,minute:0,weekday:c.weekday,opens:c.opens,source:'history',label:`${day.date} at ${bestTimeHourLabel(c.hour)}`}); break; } }
+      for(const day of days){ if(day.weekday===c.weekday && !slotInPast(day.date, c.hour)){ suggestions.push({date:day.date,hour:c.hour,minute:0,weekday:c.weekday,opens:c.opens,source:'history',label:`${day.date} at ${bestTimeHourLabel(c.hour)}`}); break; } }
       if(suggestions.length>=3) break;
     }
   }
   if(!suggestions.length){
-    for(const day of days){ if(day.weekday>=1&&day.weekday<=5) suggestions.push({date:day.date,hour:9,minute:0,weekday:day.weekday,opens:null,source:'fallback',label:`${day.date} at 9:00 AM`}); if(suggestions.length>=3) break; }
+    for(const day of days){ if(day.weekday>=1&&day.weekday<=5 && !slotInPast(day.date, 9)) suggestions.push({date:day.date,hour:9,minute:0,weekday:day.weekday,opens:null,source:'fallback',label:`${day.date} at 9:00 AM`}); if(suggestions.length>=3) break; }
+    if(isCurrentWeek){
+      // Late in the week every remaining in-week slot may have passed.
+      // Top up with next-week weekday 9am fallbacks so the list is never
+      // empty and never points at the past. Labelled fallback, not history.
+      for(let i=7;i<14 && suggestions.length<3;i++){
+        const base=new Date(wanted+'T12:00:00Z'); base.setUTCDate(base.getUTCDate()+i);
+        const wd=base.getUTCDay(); if(wd===0||wd===6) continue;
+        const ds=bestTimeDateString(base.getUTCFullYear(),base.getUTCMonth()+1,base.getUTCDate());
+        suggestions.push({date:ds,hour:9,minute:0,weekday:wd,opens:null,source:'fallback',label:`${ds} at 9:00 AM`});
+      }
+    }
   }
   return {source:a.useHistory?'history':'fallback', sampleSize:a.sampleSize, utcOffsetMinutes:offset,
     weekStart:wanted, days, bestCombos:a.combos.slice(0,10), suggestions,

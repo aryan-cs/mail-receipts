@@ -241,6 +241,21 @@ async function main() {
   await api('/api/messages/' + concMsg.id + '/sent', { method: 'POST', body: { scheduledAt: concSent } });
   console.log('CONC_ID ' + concMsg.id);
 
+  // Best Time calendar analytics: shape, Monday week start, and no past
+  // suggestions for the current week (offset 0 here means UTC days).
+  const slotMs = sg => { const parts = sg.date.split('-').map(Number); return Date.UTC(parts[0], parts[1] - 1, parts[2], sg.hour, 0, 0); };
+  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0');
+  check('calendar current week 200', r.status === 200 && r.json && Array.isArray(r.json.days) && r.json.days.length === 7, JSON.stringify(r.json).slice(0, 300));
+  check('calendar current week suggestions future', r.json.suggestions.length > 0 &&
+    r.json.suggestions.every(sg => slotMs(sg) > Date.now()), JSON.stringify(r.json.suggestions));
+  check('calendar weekStart is monday', r.json.days[0].weekday === 1, r.json.days[0].weekday);
+  check('calendar suggestion sources labeled', r.json.suggestions.every(sg => sg.source === 'history' || sg.source === 'fallback'), JSON.stringify(r.json.suggestions));
+  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-01-05');
+  check('calendar past week 200 with 7 days', r.status === 200 && r.json.days.length === 7 && r.json.weekStart === '2026-01-05', r.json.weekStart);
+  r = await api('/api/analytics/best-time?utcOffsetMinutes=0');
+  check('best-time suggestions future and labeled', r.status === 200 && r.json.suggestions.length === 3 &&
+    r.json.suggestions.every(sg => (sg.source === 'history' || sg.source === 'fallback') && slotMs(sg) > Date.now()), JSON.stringify(r.json.suggestions));
+
   // Templates removed
   r = await api('/api/templates');
   check('templates GET 404', r.status === 404, r.status);
