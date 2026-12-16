@@ -1381,7 +1381,15 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         if (found) return found;
       }
     }
-    return null;
+    if (document && document.querySelectorAll) {
+      for (const element of document.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')) {
+        const found = tryElement(element);
+        if (found) return found;
+      }
+    }
+    const html = (container.outerHTML || '') + '\n' + ((document && document.documentElement && document.documentElement.innerHTML) || '');
+    const token = html.match(/\b(msg-[af]:[A-Za-z0-9._:-]+)\b/i);
+    return token ? token[1] : null;
   }
 
   function extractGmailIkFromUrl(raw) {
@@ -1404,10 +1412,26 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
           if (entry && entry.name) urls.push(entry.name);
         }
       }
+      if (document && document.querySelectorAll) {
+        for (const el of document.querySelectorAll('a[href], form[action], iframe[src], script[src]')) {
+          const candidate = el.getAttribute && (el.getAttribute('href') || el.getAttribute('action') || el.getAttribute('src'));
+          if (candidate) urls.push(candidate);
+        }
+      }
       for (const url of urls) {
         const ik = extractGmailIkFromUrl(url);
         if (ik) return ik;
       }
+      const scriptText = Array.from(document.scripts || [])
+        .map(script => script.textContent || '')
+        .join('\n');
+      const fromScript = scriptText.match(/[?&]ik=([a-z0-9]+)/i) ||
+        scriptText.match(/["']ik["']\s*[:=]\s*["']([a-z0-9]+)["']/i);
+      if (fromScript) return fromScript[1];
+      const html = document.documentElement && document.documentElement.innerHTML || '';
+      const fromHtml = html.match(/[?&]ik=([a-z0-9]+)/i) ||
+        html.match(/["']ik["']\s*[:=]\s*["']([a-z0-9]+)["']/i);
+      if (fromHtml) return fromHtml[1];
     } catch (_) {}
     return null;
   }
