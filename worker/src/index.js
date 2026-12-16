@@ -537,7 +537,10 @@ async function getCalendar(env, offsetMinutes, dateStr, timeZone = null){
       }
     }
   }
-  return {source:a.useHistory?'history':'fallback', sampleSize:a.sampleSize, utcOffsetMinutes:offset, timeZone: timeZone || null,
+  // Mirror getBestTime: the source follows the suggestions actually
+  // returned. Dense history whose slots in this week have all passed
+  // falls back to weekday 9am slots, and those must not read as history.
+  return {source:suggestions.length && suggestions[0].source==='history'?'history':'fallback', sampleSize:a.sampleSize, utcOffsetMinutes:offset, timeZone: timeZone || null,
     weekStart:wanted, days, bestCombos:a.combos.slice(0,10), suggestions,
     byWeekday:a.byWeekdayCount.map((count,weekday)=>({weekday,count})), byHour:a.byHourCount.map((count,hour)=>({hour,count}))};
 }

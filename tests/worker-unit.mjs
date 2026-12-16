@@ -174,6 +174,18 @@ try {
   Date.now = realDateNow;
 }
 
+// When dense history exists but every history slot in the displayed
+// current week has already passed, the calendar falls back to weekday
+// 9am slots. The reported source must then say fallback, matching
+// getBestTime: a fallback suggestion must never be labelled history.
+try {
+  Date.now = () => Date.parse('2026-01-08T15:00:00.000Z');
+  const lateWeekCal = await getCalendar(calEnv(mondayOpens(25), []), 0, '', null);
+  check('calendar passed history slots fall back honestly', lateWeekCal.source === 'fallback' && lateWeekCal.suggestions.length > 0 && lateWeekCal.suggestions.every(sg => sg.source === 'fallback' && sg.opens === null), JSON.stringify({ source: lateWeekCal.source, suggestions: lateWeekCal.suggestions }));
+} finally {
+  Date.now = realDateNow;
+}
+
 // Token comparison: exact matches pass, everything else fails closed.
 check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
 check('token different same length', tokenEquals('test-token-locam', 'test-token-local') === false);
