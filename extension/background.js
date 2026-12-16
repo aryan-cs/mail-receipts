@@ -378,16 +378,6 @@ function isValidLocaleTag(value) {
   if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(value)) return false;
   try { Intl.DateTimeFormat(value); return true; } catch (_) { return false; }
 }
-// Query suffix carrying the browser IANA zone so the Worker buckets
-// historical opens with per-event daylight saving rules instead of one
-// fixed offset for the whole year.
-function analyticsZoneParam() {
-  try {
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    return typeof zone === "string" && isValidTimeZoneName(zone) ? `&tz=${encodeURIComponent(zone)}` : "";
-  } catch (_) { return ""; }
-}
-
 function detectedLocaleSettings(explicit = null) {
   let locale = "";
   let timezone = "";
@@ -699,57 +689,6 @@ async function handleServiceMessage(message) {
       const detected = await syncLocaleSettings(true, message);
       return detected || detectedLocaleSettings(message);
     }
-    case "SERVICE_BEST_TIME": {
-      const rawOffset = Number(message.utcOffsetMinutes);
-      const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
-      const tzParam = analyticsZoneParam();
-      const payload = await serviceRequest(`/api/analytics/best-time?utcOffsetMinutes=${offset}${tzParam}`, { method: "GET" });
-      return {
-        source: payload.source === "history" ? "history" : "fallback",
-        sampleSize: Number.isFinite(Number(payload.sampleSize)) ? Number(payload.sampleSize) : 0,
-        suggestions: Array.isArray(payload.suggestions)
-          ? payload.suggestions.filter(item => item && typeof item.date === "string" && Number.isFinite(Number(item.hour)))
-              .map(item => ({
-                date: item.date,
-                hour: Math.max(0, Math.min(23, Math.trunc(Number(item.hour)))),
-                minute: Number.isFinite(Number(item.minute)) ? Number(item.minute) : 0,
-                weekday: Number.isFinite(Number(item.weekday)) ? Number(item.weekday) : null,
-                opens: Number.isFinite(Number(item.opens)) ? Number(item.opens) : null,
-                source: item.source === "history" ? "history" : "fallback",
-                label: typeof item.label === "string" ? item.label.slice(0, 120) : ""
-              })).slice(0, 5)
-          : []
-      };
-    }
-    case "SERVICE_BEST_TIME_CALENDAR": {
-      const rawOffset = Number(message.utcOffsetMinutes);
-      const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
-      const dateParam = typeof message.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(message.date) ? message.date : "";
-      const tzParam = analyticsZoneParam();
-      const payload = await serviceRequest(`/api/analytics/best-time-calendar?utcOffsetMinutes=${offset}${tzParam}${dateParam ? `&date=${encodeURIComponent(dateParam)}` : ""}`, { method: "GET" });
-      const numArr = (v) => Array.isArray(v) ? Array.from({length:24},(_,i)=>{const n=Number(v[i]); return Number.isFinite(n)&&n>0?Math.min(9999,Math.trunc(n)):0;}) : new Array(24).fill(0);
-      const days = Array.isArray(payload.days) ? payload.days.filter(d=>d&&typeof d.date==="string").slice(0,7).map(d=>({
-        date:d.date, weekday:Number.isFinite(Number(d.weekday))?Number(d.weekday):null,
-        sentCount:Math.max(0,Math.trunc(Number(d.sentCount)||0)), scheduledCount:Math.max(0,Math.trunc(Number(d.scheduledCount)||0)),
-        openCount:Math.max(0,Math.trunc(Number(d.openCount)||0)),
-        sentByHour:numArr(d.sentByHour), scheduledByHour:numArr(d.scheduledByHour), opensByHour:numArr(d.opensByHour)
-      })) : [];
-      const cleanSug = (arr,max) => Array.isArray(arr) ? arr.filter(i=>i&&typeof i.date==="string"&&Number.isFinite(Number(i.hour))).slice(0,max).map(i=>({
-        date:i.date, hour:Math.max(0,Math.min(23,Math.trunc(Number(i.hour)))), minute:Number.isFinite(Number(i.minute))?Number(i.minute):0,
-        weekday:Number.isFinite(Number(i.weekday))?Number(i.weekday):null,
-        opens:Number.isFinite(Number(i.opens))?Number(i.opens):null,
-        source:i.source==="history"?"history":"fallback", label:typeof i.label==="string"?i.label.slice(0,120):""
-      })) : [];
-      return {
-        source: payload.source==="history"?"history":"fallback",
-        sampleSize:Number.isFinite(Number(payload.sampleSize))?Number(payload.sampleSize):0,
-        utcOffsetMinutes:offset, weekStart:typeof payload.weekStart==="string"?payload.weekStart:"",
-        days, bestCombos:cleanSug([],0),
-        suggestions:cleanSug(payload.suggestions,5),
-        combos:Array.isArray(payload.bestCombos)?payload.bestCombos.slice(0,10).map(c=>({weekday:Number(c.weekday)||0,hour:Math.max(0,Math.min(23,Math.trunc(Number(c.hour)||0))),opens:Math.max(0,Math.trunc(Number(c.opens)||0))})):[],
-        byWeekday:Array.isArray(payload.byWeekday)?payload.byWeekday:[], byHour:Array.isArray(payload.byHour)?payload.byHour:[]
-      };
-    }
     case "SERVICE_SENT": {
       if (typeof message.id !== "string" || !message.id) throw new Error("Missing tracking record id.");
       return await queueSentMark(message);
@@ -771,8 +710,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL"]);
   const sharedContexts = new Set([
     "SERVICE_LIST", "SERVICE_DETAIL", "SERVICE_GET_SETTINGS",
-    "SERVICE_UPDATE_SETTINGS", "SERVICE_BEST_TIME", "SERVICE_BEST_TIME_CALENDAR",
-    "SERVICE_SYNC_LOCALE"
+    "SERVICE_UPDATE_SETTINGS", "SERVICE_SYNC_LOCALE"
   ]);
   if (sidePanelOnly.has(type) && !extensionPage(sender)) {
     sendResponse({ ok: false, error: "This request is only available from the extension panel." });

@@ -26,11 +26,10 @@ const api = new Function(
   extract(src, 'function servicePermissionPattern(serviceUrl) {') +
   extract(src, 'function isValidTimeZoneName(value) {') +
   extract(src, 'function isValidLocaleTag(value) {') +
-  extract(src, 'function analyticsZoneParam() {') +
   extract(src, 'function detectedLocaleSettings(explicit = null) {') +
-  '; return { normalizeServiceUrl, isLocalHttp, deliverySupported, servicePermissionPattern, isValidTimeZoneName, isValidLocaleTag, analyticsZoneParam, detectedLocaleSettings };'
+  '; return { normalizeServiceUrl, isLocalHttp, deliverySupported, servicePermissionPattern, isValidTimeZoneName, isValidLocaleTag, detectedLocaleSettings };'
 )();
-const { normalizeServiceUrl, isLocalHttp, deliverySupported, servicePermissionPattern, isValidTimeZoneName, isValidLocaleTag, analyticsZoneParam, detectedLocaleSettings } = api;
+const { normalizeServiceUrl, isLocalHttp, deliverySupported, servicePermissionPattern, isValidTimeZoneName, isValidLocaleTag, detectedLocaleSettings } = api;
 
 function throws(fn) { try { fn(); return false; } catch (_) { return true; } }
 
@@ -69,8 +68,6 @@ const fallback = detectedLocaleSettings({ locale: 'en US!!', timezone: 'Not/AZon
 check('invalid explicit falls back to Intl', fallback.locale !== 'en US!!' && fallback.timezone !== 'Not/AZone' && isValidLocaleTag(fallback.locale) && isValidTimeZoneName(fallback.timezone), JSON.stringify(fallback));
 const detected = detectedLocaleSettings(null);
 check('null explicit detects valid values', isValidLocaleTag(detected.locale) && isValidTimeZoneName(detected.timezone), JSON.stringify(detected));
-const zoneParam = analyticsZoneParam();
-check('analytics zone param carries a valid zone', zoneParam.startsWith('&tz=') && isValidTimeZoneName(decodeURIComponent(zoneParam.slice(4))), zoneParam);
 
 console.log('SERVICE URL GUARD RESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);

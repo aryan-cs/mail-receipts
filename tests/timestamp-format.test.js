@@ -19,7 +19,6 @@ function loadFn(file, marker, endMarker, name) {
 }
 const serviceDate = loadFn('extension/sidepanel.js', 'function serviceDate(value) {', '\n}\n', 'serviceDate');
 const ownModalDate = loadFn('extension/content.js', 'function ownModalDate(value) {', '\n  }\n', 'ownModalDate');
-const calDayLabel = loadFn('extension/compose.js', 'function calDayLabel(dateStr) {', '\n  }\n', 'calDayLabel');
 const instant = '2026-12-15T00:15:00Z';
 const zone = process.env.TZ || '';
 const expectedLabel = zone.includes('London') ? 'GMT' : zone.includes('New_York') ? 'EST' : '';
@@ -31,10 +30,8 @@ for (const pair of [['sidepanel serviceDate', serviceDate], ['content ownModalDa
   if (expectedLabel) check(name + ' carries detected zone label ' + expectedLabel, out.includes(expectedLabel), out);
   check(name + ' empty and invalid input stay empty', fn('') === '' && fn('not-a-date') === '', JSON.stringify(fn('not-a-date')));
 }
-const dayOut = calDayLabel('2026-12-15');
-check('compose calendar day label is localized text', dayOut !== '2026-12-15' && dayOut.length > 3, dayOut);
 const composeSrc = fs.readFileSync(path.join(ROOT, 'extension/compose.js'), 'utf8');
 check('compose scheduled status carries zone label', composeSrc.includes('Scheduled with tracking for') && composeSrc.includes("timeZoneName: 'short'"));
-check('compose calendar no longer hard codes en-US', !composeSrc.includes('toLocaleDateString("en-US"'));
+check('compose has no best time service or calendar UI', !composeSrc.includes('SERVICE_BEST_TIME') && !composeSrc.includes('openBestTimePopup') && !composeSrc.includes('mail-view-best-pill'));
 console.log(failures ? ('RESULT FAILURES=' + failures) : 'RESULT ALL PASS');
 process.exit(failures ? 1 : 0);

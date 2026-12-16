@@ -130,12 +130,11 @@ await acheck("list: unconfigured service throws configure-first", async () => {
   await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_LIST" }), /Configure your tracking service first/);
 });
 
-// More real handleServiceMessage cases: create, settings, detail, best time.
+// More real handleServiceMessage cases: create, settings, detail, links.
 listSandbox.deliverySupported = () => true;
 listSandbox.isValidTimeZoneName = (tz) => ["UTC", "America/New_York", "Europe/London"].includes(tz);
 listSandbox.isValidLocaleTag = (tag) => /^[a-z]{2}(-[A-Z]{2})?$/.test(tag);
 listSandbox.syncLocaleSettings = () => Promise.resolve(null);
-listSandbox.analyticsZoneParam = () => "";
 listSandbox.readServiceConfig = async () => null;
 
 await acheck("create: sanitizes subject, recipients, links, and returned links", async () => {
@@ -415,34 +414,12 @@ await acheck("sent: valid id delegates to queueSentMark and returns its result",
   assert.equal(result.id, "rec-123");
 });
 
-await acheck("best time: clamps offset, sanitizes suggestions, caps at five", async () => {
-  let seenPath = null;
-  const suggestions = [];
-  for (let i = 0; i < 7; i += 1) suggestions.push({ date: "2026-12-2" + i, hour: 25, minute: 15, weekday: 3, opens: 4, source: "history", label: "L" + i });
-  suggestions.push({ date: 5, hour: 9 });
-  listSandbox.serviceRequest = async (path) => {
-    seenPath = path;
-    return { source: "history", sampleSize: "x", suggestions };
-  };
-  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME", utcOffsetMinutes: 9999 });
-  assert.ok(seenPath.startsWith("/api/analytics/best-time?utcOffsetMinutes=840"), seenPath);
-  assert.equal(result.source, "history");
-  assert.equal(result.sampleSize, 0);
-  assert.equal(result.suggestions.length, 5);
-  assert.equal(result.suggestions[0].hour, 23);
-  assert.equal(result.suggestions[0].minute, 15);
-});
-
-await acheck("best time: unknown source falls back and non-numeric offset becomes zero", async () => {
-  let seenPath = null;
-  listSandbox.serviceRequest = async (path) => {
-    seenPath = path;
-    return { source: "other", sampleSize: 12, suggestions: [] };
-  };
-  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME", utcOffsetMinutes: "abc" });
-  assert.ok(seenPath.startsWith("/api/analytics/best-time?utcOffsetMinutes=0"), seenPath);
-  assert.equal(result.source, "fallback");
-  assert.equal(result.sampleSize, 12);
+await acheck("best time: removed service types are rejected without a request", async () => {
+  let calls = 0;
+  listSandbox.serviceRequest = async () => { calls += 1; return {}; };
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME", utcOffsetMinutes: 0 }), /Unknown service request/);
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME_CALENDAR", utcOffsetMinutes: 0 }), /Unknown service request/);
+  assert.equal(calls, 0);
 });
 
 await acheck("links: returns stored links as-is and empty array for non-array payload", async () => {
@@ -453,102 +430,6 @@ await acheck("links: returns stored links as-is and empty array for non-array pa
   listSandbox.serviceRequest = async () => ({ links: "nope" });
   const second = await listSandbox.handleServiceMessage({ type: "SERVICE_LINKS", id: "m1" });
   assert.equal(second.links.length, 0);
-});
-
-await acheck("calendar: clamps offset and only passes a well-formed date", async () => {
-  const seen = [];
-  listSandbox.serviceRequest = async (path) => {
-    seen.push(path);
-    return { source: "fallback", sampleSize: 3, days: [], suggestions: [], bestCombos: [], byWeekday: [], byHour: [] };
-  };
-  await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME_CALENDAR", utcOffsetMinutes: 9999, date: "2026-12-20" });
-  assert.ok(seen[0].startsWith("/api/analytics/best-time-calendar?utcOffsetMinutes=840"), seen[0]);
-  assert.ok(seen[0].includes("&date=2026-12-20"), seen[0]);
-  await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME_CALENDAR", utcOffsetMinutes: -9999, date: "2026/12/20" });
-  assert.ok(seen[1].startsWith("/api/analytics/best-time-calendar?utcOffsetMinutes=-720"), seen[1]);
-  assert.ok(!seen[1].includes("&date="), seen[1]);
-  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME_CALENDAR", utcOffsetMinutes: "abc", date: 42 });
-  assert.ok(seen[2].startsWith("/api/analytics/best-time-calendar?utcOffsetMinutes=0"), seen[2]);
-  assert.ok(!seen[2].includes("&date="), seen[2]);
-  assert.equal(result.utcOffsetMinutes, 0);
-});
-
-await acheck("calendar: maps days with clamped hourly arrays and caps at seven", async () => {
-  const hourArr = [0, -3, 2.9, 20000, "x", "7"];
-  const days = [];
-  for (let i = 0; i < 9; i += 1) {
-    days.push({
-      date: "2026-12-1" + i,
-      weekday: i === 0 ? 2 : "x",
-      sentCount: i === 0 ? 5.8 : null,
-      scheduledCount: -2,
-      openCount: "4",
-      sentByHour: hourArr,
-      scheduledByHour: undefined,
-      opensByHour: [1, 2],
-    });
-  }
-  days.push({ date: 99, sentCount: 3 });
-  listSandbox.serviceRequest = async () => ({ source: "history", sampleSize: 9, weekStart: "2026-12-14", days, suggestions: [], bestCombos: [], byWeekday: [1], byHour: [2] });
-  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME_CALENDAR", utcOffsetMinutes: 0 });
-  assert.equal(result.days.length, 7);
-  assert.equal(result.source, "history");
-  assert.equal(result.sampleSize, 9);
-  assert.equal(result.weekStart, "2026-12-14");
-  const first = result.days[0];
-  assert.equal(first.weekday, 2);
-  assert.equal(first.sentCount, 5);
-  assert.equal(first.scheduledCount, 0);
-  assert.equal(first.openCount, 4);
-  assert.equal(first.sentByHour.length, 24);
-  assert.equal(first.sentByHour[0], 0);
-  assert.equal(first.sentByHour[1], 0);
-  assert.equal(first.sentByHour[2], 2);
-  assert.equal(first.sentByHour[3], 9999);
-  assert.equal(first.sentByHour[4], 0);
-  assert.equal(first.sentByHour[5], 7);
-  assert.equal(first.scheduledByHour.length, 24);
-  assert.equal(first.scheduledByHour[3], 0);
-  assert.equal(first.opensByHour[0], 1);
-  assert.equal(first.opensByHour[2], 0);
-  assert.equal(result.days[1].weekday, null);
-  assert.equal(result.days[1].sentCount, 0);
-  assert.deepEqual(Array.from(result.byWeekday), [1]);
-});
-
-await acheck("calendar: suggestions sanitize like best time and combos map payload bestCombos", async () => {
-  const suggestions = [];
-  for (let i = 0; i < 8; i += 1) suggestions.push({ date: "2026-12-2" + i, hour: -4, minute: "x", weekday: "y", opens: "z", source: "other", label: 9 });
-  listSandbox.serviceRequest = async () => ({
-    source: "other",
-    sampleSize: "nope",
-    days: [],
-    suggestions,
-    bestCombos: [
-      { weekday: 4, hour: 30, opens: 3.7 },
-      { weekday: "x", hour: -1, opens: -2 },
-    ],
-    byWeekday: "nope",
-    byHour: null,
-  });
-  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_BEST_TIME_CALENDAR", utcOffsetMinutes: 60 });
-  assert.equal(result.source, "fallback");
-  assert.equal(result.sampleSize, 0);
-  assert.equal(result.utcOffsetMinutes, 60);
-  assert.equal(result.weekStart, "");
-  assert.equal(result.suggestions.length, 5);
-  assert.equal(result.suggestions[0].hour, 0);
-  assert.equal(result.suggestions[0].minute, 0);
-  assert.equal(result.suggestions[0].weekday, null);
-  assert.equal(result.suggestions[0].opens, null);
-  assert.equal(result.bestCombos.length, 0);
-  assert.equal(result.combos.length, 2);
-  assert.equal(result.combos[0].hour, 23);
-  assert.equal(result.combos[0].opens, 3);
-  assert.equal(result.combos[1].weekday, 0);
-  assert.equal(result.combos[1].opens, 0);
-  assert.equal(result.byWeekday.length, 0);
-  assert.equal(result.byHour.length, 0);
 });
 
 // Context 2: real normalizeServiceUrl + isLocalHttp + configureService.
