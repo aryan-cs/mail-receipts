@@ -458,6 +458,28 @@ async function main() {
   r = await api('/api/settings', { method: 'PUT', body: { timezone: 'x'.repeat(300000) } });
   check('oversized settings body rejected 400', r.status === 400, r.status);
 
+  // Unknown engagement and sent lookups fail closed without redirecting,
+  // while an unknown pixel still returns the transparent gif so a broken
+  // or stale image tag never renders as a broken image.
+  const unknownId = '22222222-2222-4222-8222-222222222222';
+  red = await fetch(BASE + '/r/' + unknownId, { redirect: 'manual' });
+  check('unknown click redirect 404', red.status === 404, red.status);
+  pix = await fetch(BASE + '/p/' + unknownId + '.gif', { headers: { 'user-agent': 'test-agent' } });
+  check('unknown pixel still 200 gif', pix.status === 200 && (pix.headers.get('content-type') || '').includes('image/gif'), pix.status);
+  r = await api('/api/messages/' + unknownId + '/sent', { method: 'POST', body: {} });
+  check('unknown sent id 404', r.status === 404, r.status);
+
+  // Settings patches: unknown keys are ignored when a valid key is present,
+  // and over-length timezone or locale strings are rejected before storage.
+  r = await api('/api/settings', { method: 'PUT', body: { unknownSetting: true, reminder24Enabled: false } });
+  check('mixed unknown and valid settings patch applies valid key', r.status === 200 && r.json.settings.reminder24Enabled === false, JSON.stringify(r.json && r.json.settings));
+  r = await api('/api/settings', { method: 'PUT', body: { reminder24Enabled: true } });
+  check('reminder24 restored after mixed patch', r.status === 200 && r.json.settings.reminder24Enabled === true, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { timezone: 'A'.repeat(65) } });
+  check('over-length timezone rejected 400', r.status === 400, r.status);
+  r = await api('/api/settings', { method: 'PUT', body: { locale: 'a'.repeat(36) } });
+  check('over-length locale rejected 400', r.status === 400, r.status);
+
   console.log('INTEGRATION RESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
 }
