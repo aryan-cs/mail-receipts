@@ -1135,6 +1135,159 @@ await acheck("queueServiceRefresh coalesces rapid calls into one load", async ()
   assert.equal(calls, 1);
 });
 
+
+const DONE_ALL_D = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
+const SINGLE_CHECK_D = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z";
+const QUESTION_D = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
+
+function assertStatusSvg(fn, status, viewBox, expectedClass, expectedD) {
+  const svg = fn(status);
+  assert.equal(svg.tagName, "SVG");
+  assert.equal(svg.getAttribute("aria-hidden"), "true");
+  assert.equal(svg.getAttribute("viewBox"), viewBox);
+  assert.equal(svg.children.length, 1);
+  const path = svg.children[0];
+  assert.equal(path.tagName, "PATH");
+  assert.equal(path.getAttribute("d"), expectedD);
+  if (expectedClass === null) {
+    assert.equal(path.getAttribute("class"), null);
+  } else {
+    assert.equal(path.getAttribute("class"), expectedClass);
+  }
+}
+
+await acheck("statusIcon and serviceStatusIcon render green done_all for opened and clicked", () => {
+  resetAll();
+  for (const status of ["opened", "clicked"]) {
+    assertStatusSvg(sandbox.statusIcon, status, "0 -960 960 960", "mv-check-green", DONE_ALL_D);
+    assertStatusSvg(sandbox.serviceStatusIcon, status, "0 -960 960 960", "mv-check-green", DONE_ALL_D);
+  }
+});
+
+await acheck("statusIcon and serviceStatusIcon render single muted check for tracked", () => {
+  resetAll();
+  assertStatusSvg(sandbox.statusIcon, "tracked", "0 0 24 24", "mv-check-muted", SINGLE_CHECK_D);
+  assertStatusSvg(sandbox.serviceStatusIcon, "tracked", "0 0 24 24", "mv-check-muted", SINGLE_CHECK_D);
+});
+
+await acheck("statusIcon and serviceStatusIcon render muted done_all for pending", () => {
+  resetAll();
+  assertStatusSvg(sandbox.statusIcon, "pending", "0 -960 960 960", "mv-check-muted", DONE_ALL_D);
+  assertStatusSvg(sandbox.serviceStatusIcon, "pending", "0 -960 960 960", "mv-check-muted", DONE_ALL_D);
+});
+
+await acheck("statusIcon and serviceStatusIcon render question mark without class for unknown statuses", () => {
+  resetAll();
+  for (const status of ["untracked", "unknown-status", "", undefined]) {
+    assertStatusSvg(sandbox.statusIcon, status, "0 0 24 24", null, QUESTION_D);
+    assertStatusSvg(sandbox.serviceStatusIcon, status, "0 0 24 24", null, QUESTION_D);
+  }
+});
+
+await acheck("showEmpty sets title, description and visibility", () => {
+  resetAll();
+  elements.emptyTitle.textContent = "old title";
+  elements.emptyDescription.textContent = "old description";
+  elements.emptyState.hidden = true;
+  elements.messageList.hidden = false;
+  sandbox.showEmpty("Custom title", "Custom description");
+  assert.equal(elements.emptyTitle.textContent, "Custom title");
+  assert.equal(elements.emptyDescription.textContent, "Custom description");
+  assert.equal(elements.emptyState.hidden, false);
+  assert.equal(elements.messageList.hidden, true);
+});
+
+await acheck("setConnection sets text and indicator state", () => {
+  resetAll();
+  elements.connectionText.textContent = "old";
+  elements.connectionIndicator.dataset.state = "old-state";
+  sandbox.setConnection("Connected", "active");
+  assert.equal(elements.connectionText.textContent, "Connected");
+  assert.equal(elements.connectionIndicator.dataset.state, "active");
+});
+
+await acheck("setServiceMessage sets text with default and explicit status", () => {
+  resetAll();
+  elements.serviceConfigMessage.textContent = "old";
+  elements.serviceConfigMessage.dataset.state = "warning";
+  sandbox.setServiceMessage("Saved");
+  assert.equal(elements.serviceConfigMessage.textContent, "Saved");
+  assert.equal(elements.serviceConfigMessage.dataset.state, "");
+  sandbox.setServiceMessage("Needs attention", "warning");
+  assert.equal(elements.serviceConfigMessage.textContent, "Needs attention");
+  assert.equal(elements.serviceConfigMessage.dataset.state, "warning");
+});
+
+function primeUnavailableState() {
+  resetAll();
+  state.snapshot = { rows: [{ status: "opened" }] };
+  elements.summary.hidden = false;
+  elements.filters.hidden = false;
+  elements.rowCount.hidden = false;
+  elements.messageList.replaceChildren(el());
+  elements.lastUpdated.textContent = "old updated";
+}
+
+function assertUnavailableCommon() {
+  assert.equal(state.snapshot, null);
+  assert.equal(elements.summary.hidden, true);
+  assert.equal(elements.filters.hidden, true);
+  assert.equal(elements.rowCount.hidden, true);
+  assert.equal(elements.messageList.children.length, 0);
+  assert.equal(elements.lastUpdated.textContent, "Only messages visible in Sent appear here.");
+  assert.equal(elements.sectionDescription.textContent, "Status from your current Gmail Sent page");
+  assert.equal(elements.emptyState.hidden, false);
+  assert.equal(elements.messageList.hidden, true);
+}
+
+await acheck("showUnavailable other shows the Sent folder empty state", () => {
+  primeUnavailableState();
+  sandbox.showUnavailable("other");
+  assertUnavailableCommon();
+  assert.equal(elements.scopeLabel.textContent, "Gmail");
+  assert.equal(elements.connectionText.textContent, "Connected");
+  assert.equal(elements.connectionIndicator.dataset.state, "active");
+  assert.equal(elements.overviewDescription.textContent, "Open Sent in Gmail to see the tracking status shown on that page.");
+  assert.equal(elements.emptyTitle.textContent, "Open your Sent folder");
+  assert.equal(elements.emptyDescription.textContent, "The panel reads the messages currently visible in Gmail Sent.");
+});
+
+await acheck("showUnavailable loading shows the checking empty state", () => {
+  primeUnavailableState();
+  sandbox.showUnavailable("loading");
+  assertUnavailableCommon();
+  assert.equal(elements.scopeLabel.textContent, "Current tab");
+  assert.equal(elements.connectionText.textContent, "Checking");
+  assert.equal(elements.connectionIndicator.dataset.state, "idle");
+  assert.equal(elements.overviewDescription.textContent, "Checking the current tab for tracking status.");
+  assert.equal(elements.emptyTitle.textContent, "Checking Gmail");
+  assert.equal(elements.emptyDescription.textContent, "Looking for messages and tracking status.");
+});
+
+await acheck("showUnavailable error shows the status unavailable empty state", () => {
+  primeUnavailableState();
+  sandbox.showUnavailable("error");
+  assertUnavailableCommon();
+  assert.equal(elements.scopeLabel.textContent, "Gmail");
+  assert.equal(elements.connectionText.textContent, "Waiting");
+  assert.equal(elements.connectionIndicator.dataset.state, "warning");
+  assert.equal(elements.overviewDescription.textContent, "Gmail is open, but tracking status is not available yet.");
+  assert.equal(elements.emptyTitle.textContent, "Status unavailable");
+  assert.equal(elements.emptyDescription.textContent, "Wait for Gmail to load, or reload Gmail after installing the extension, then use Refresh.");
+});
+
+await acheck("showUnavailable default falls back to the not on Gmail empty state", () => {
+  primeUnavailableState();
+  sandbox.showUnavailable(undefined);
+  assertUnavailableCommon();
+  assert.equal(elements.scopeLabel.textContent, "Current tab");
+  assert.equal(elements.connectionText.textContent, "Not on Gmail");
+  assert.equal(elements.connectionIndicator.dataset.state, "idle");
+  assert.equal(elements.overviewDescription.textContent, "Open Gmail to view the status of sent messages.");
+  assert.equal(elements.emptyTitle.textContent, "Open Gmail to get started");
+  assert.equal(elements.emptyDescription.textContent, "The panel shows tracking status when your active tab is Gmail Sent.");
+});
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 if (failures.length) console.log(failures.join("\n"));
