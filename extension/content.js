@@ -1348,6 +1348,58 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     };
   }
 
+
+  const ownRfcBackfillAttempts = new Set();
+  function gmailPermMsgIdFor(container) {
+    if (!container || !container.querySelectorAll) return null;
+    const attrs = ['data-legacy-message-id', 'data-message-id', 'data-legacy-last-message-id'];
+    for (const element of [container, ...container.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')]) {
+      for (const attr of attrs) {
+        const value = element.getAttribute && element.getAttribute(attr);
+        if (!value) continue;
+        const clean = String(value).trim().replace(/^#/, '');
+        if (/^msg-[af]:/i.test(clean)) return clean;
+      }
+    }
+    return null;
+  }
+
+  async function fetchRfcMessageIdFromGmail(container) {
+    try {
+      const permMsgId = gmailPermMsgIdFor(container);
+      if (!permMsgId) return null;
+      const current = new URL(window.location.href);
+      current.searchParams.set('view', 'om');
+      current.searchParams.set('permmsgid', permMsgId);
+      const response = await fetch(current.toString(), { credentials: 'include' });
+      if (!response || !response.ok) return null;
+      const text = await response.text();
+      const match = text.match(/^message-id:\s*(<[^>\r\n]+>)/im);
+      return match ? match[1] : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  async function maybeBackfillThreadRfc(record, container, subject) {
+    try {
+      if (!record || !record.id || record.rfcMessageId) return;
+      const key = record.id + '|' + (gmailPermMsgIdFor(container) || 'none');
+      if (ownRfcBackfillAttempts.has(key)) return;
+      ownRfcBackfillAttempts.add(key);
+      const rfcMessageId = await fetchRfcMessageIdFromGmail(container);
+      if (!rfcMessageId) return;
+      record.rfcMessageId = rfcMessageId;
+      await chrome.runtime.sendMessage({
+        type: 'SERVICE_SENT',
+        id: record.id,
+        subject: typeof record.subject === 'string' ? record.subject : (subject || ''),
+        recipients: Array.isArray(record.recipients) ? record.recipients : [],
+        rfcMessageId
+      });
+    } catch (_) {}
+  }
+
   function renderOwnThreadBadges(kind) {
     try {
       ensureOwnStyles();
@@ -1386,6 +1438,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
             }
           }
         }
+        if (record && kind === 'sent') void maybeBackfillThreadRfc(record, descriptor.key, resolvedSubject);
         let badgeInfo;
         if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
         else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};

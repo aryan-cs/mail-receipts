@@ -319,7 +319,9 @@ function publishClickEvent(payload) {
     // The side panel may be closed; the next list refresh remains authoritative.
   }
 
-  const notificationId = `mail-view-click-${event.id}-${event.clickCount}`;
+  // Per-message id like opens, so repeat clicks replace the count in the
+  // same alert instead of stacking one alert per click.
+  const notificationId = `mail-view-click-${event.id}`;
   const message = event.subject
     ? `${event.subject}${event.clickCount > 1 ? ` \u00b7 ${event.clickCount} clicks` : ""}`
     : event.clickCount > 1 ? `Click count: ${event.clickCount}` : "A tracked link was clicked.";
@@ -330,6 +332,27 @@ function publishClickEvent(payload) {
     message
   }, () => void chrome.runtime.lastError);
 }
+
+chrome.notifications.onClicked.addListener(async (notificationId) => {
+  if (!/^mail-view-(open|click)-/.test(notificationId)) return;
+  chrome.notifications.clear(notificationId);
+  try {
+    const [activeTab] = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
+    const windowId = activeTab?.windowId;
+    if (windowId !== undefined && windowId !== null) {
+      await chrome.sidePanel.open({ windowId });
+      return;
+    }
+  } catch (_) { /* Fall through to the focused-window attempt below. */ }
+  try {
+    const windows = await chrome.windows.getAll({ populate: false });
+    const target = windows.find((w) => w.focused) || windows[0];
+    if (target) await chrome.sidePanel.open({ windowId: target.id });
+  } catch (_) {
+    // Opening the panel can require a fresher user gesture than a
+    // notification click provides; the toolbar icon remains the fallback.
+  }
+});
 
 function isValidTimeZoneName(value) {
   if (typeof value !== "string" || !value) return false;
@@ -446,9 +469,9 @@ async function setSentAlarm(hasPending) {
   else await chrome.alarms.clear(SENT_ALARM_NAME);
 }
 
-function publishSentConfirmation(id, sentAt) {
+function publishSentConfirmation(id, sentAt, rfcMessageId) {
   try {
-    const result = chrome.runtime.sendMessage({ type: "SERVICE_SENT_CONFIRMED", id, sentAt });
+    const result = chrome.runtime.sendMessage({ type: "SERVICE_SENT_CONFIRMED", id, sentAt, ...(rfcMessageId ? { rfcMessageId } : {}) });
     if (result && typeof result.catch === "function") result.catch(() => {});
   } catch (_) {
     // The panel may be closed; the next list refresh remains authoritative.
@@ -469,12 +492,12 @@ async function flushSentMarks() {
         const config = current?.serviceUrl === mark.config?.serviceUrl && current.apiToken ? current : mark.config;
         const payload = await serviceRequest(`/api/messages/${encodeURIComponent(mark.id)}/sent`, {
           method: "POST",
-          body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients, ...(mark.scheduledAt ? { scheduledAt: mark.scheduledAt } : {}) })
+          body: JSON.stringify({ subject: mark.subject, recipients: mark.recipients, ...(mark.scheduledAt ? { scheduledAt: mark.scheduledAt } : {}), ...(mark.rfcMessageId ? { rfcMessageId: mark.rfcMessageId } : {}) })
         }, config);
-        results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null };
+        results[key] = { id: payload.id || mark.id, sentAt: payload.sentAt ?? null, rfcMessageId: payload.rfcMessageId ?? mark.rfcMessageId ?? null };
         delete marks[key];
         await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
-        publishSentConfirmation(mark.id, results[key].sentAt);
+        publishSentConfirmation(mark.id, results[key].sentAt, results[key].rfcMessageId);
       } catch (error) {
         if (error?.status === 400 || error?.status === 404) {
           // Definitive rejection: this marker will never be accepted, so
@@ -503,10 +526,11 @@ async function queueSentMark(message) {
     const parsed = Date.parse(message.scheduledAt);
     if (Number.isFinite(parsed)) scheduledAt = new Date(parsed).toISOString();
   }
+  const rfcMessageId = typeof message.rfcMessageId === "string" ? message.rfcMessageId.trim() : "";
   const key = `${config.serviceUrl}\n${message.id}`;
   await serializeSentQueue(async () => {
     const marks = await pendingSentMarks();
-    marks[key] = { id: message.id, subject, recipients, config, ...(scheduledAt ? { scheduledAt } : {}) };
+    marks[key] = { id: message.id, subject, recipients, config, ...(scheduledAt ? { scheduledAt } : {}), ...(rfcMessageId ? { rfcMessageId } : {}) };
     await chrome.storage.local.set({ [PENDING_SENT_KEY]: marks });
     await setSentAlarm(true);
   });

@@ -15,6 +15,7 @@
   ];
   const settings = {globalTrackingEnabled:true, linkTrackingEnabled:true, reminder24Enabled:true, reminder48Enabled:true, reminder72Enabled:true, autoTrackEnabled:true, timezone:'America/New_York', locale:'en-US'};
   window.__mvRows = rows;
+  window.__mvServiceSentCalls = [];
   window.__mvListeners = [];
   window.chrome = {
     runtime: {
@@ -31,6 +32,7 @@
           }
           case 'SERVICE_GET_SETTINGS': return {ok:true, data:{...settings}};
           case 'SERVICE_UPDATE_SETTINGS': Object.assign(settings, msg.settings || {}); return {ok:true, data:{...settings}};
+          case 'SERVICE_SENT': window.__mvServiceSentCalls.push(msg); return {ok:true, data:{id: msg.id, sentAt: rows.find(r => r.id === msg.id)?.sentAt || null, rfcMessageId: msg.rfcMessageId || null}};
           default: return {ok:true, data:{}};
         }
       },

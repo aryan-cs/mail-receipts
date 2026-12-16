@@ -426,6 +426,29 @@ async function newPage(browser, scheme) {
     }
     {
       const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-rfc-backfill: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        const first = document.querySelectorAll('.adn tr')[0];
+        if (first) first.setAttribute('data-legacy-message-id', 'msg-f:12345');
+        const realFetch = window.fetch.bind(window);
+        window.fetch = async (input, init) => {
+          const url = String(input && input.url ? input.url : input);
+          if (/view=om/.test(url) && /permmsgid=msg-f%3A12345|permmsgid=msg-f:12345/.test(url)) {
+            return new Response('Message-ID: <threaded-self-send@example.com>\nSubject: (no subject)\n', { status: 200, headers: { 'content-type': 'text/plain' } });
+          }
+          return realFetch(input, init);
+        };
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForFunction(() => Array.isArray(window.__mvServiceSentCalls) && window.__mvServiceSentCalls.some(call => call && call.id === 'm11' && call.rfcMessageId === '<threaded-self-send@example.com>'), null, {timeout: 5000});
+      const backfill = await page.evaluate(() => window.__mvServiceSentCalls.filter(call => call && call.rfcMessageId).map(call => ({id: call.id, rfcMessageId: call.rfcMessageId}))); 
+      check('opened sent thread backfills RFC Message-ID from Gmail original view', backfill.length === 1 && backfill[0].id === 'm11' && backfill[0].rfcMessageId === '<threaded-self-send@example.com>', JSON.stringify(backfill));
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
       page.on('pageerror', e => errors.push('thread-realworld: ' + e.message));
       await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#search/in%3Asent/QgrcFixture123');
       await page.evaluate(() => {
