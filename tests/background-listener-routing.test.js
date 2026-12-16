@@ -479,6 +479,28 @@ await acheck("config status: malformed stored URL is treated as unconfigured def
   assert.equal(res.responses[0].data.deliverySupported, false);
 });
 
+await acheck("installed: listener connects and forces locale sync while repeat startup sync dedupes", async () => {
+  const ctx = makeContext();
+  await flush();
+  ctx.store.serviceConfig = { serviceUrl: "https://svc.example", apiToken: "tok" };
+  ctx.listeners.startup();
+  await flush();
+  await flush();
+  assert.equal(ctx.sockets.length, 1);
+  const afterStartup = ctx.fetchCount();
+  assert.ok(afterStartup >= 1, "startup should sync locale settings once");
+  ctx.listeners.startup();
+  await flush();
+  await flush();
+  assert.equal(ctx.fetchCount(), afterStartup);
+  assert.equal(ctx.sockets.length, 1);
+  ctx.listeners.installed();
+  await flush();
+  await flush();
+  assert.equal(ctx.fetchCount(), afterStartup + 1);
+  assert.equal(ctx.sockets.length, 1);
+});
+
 console.log("\n" + passed + " passed, " + failed + " failed");
 if (failures.length) {
   console.log("Failures:");
