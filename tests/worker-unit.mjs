@@ -39,14 +39,22 @@ check('rfc spaces rejected', normalizeRfcMessageId('a b@x.com') === null);
 check('rfc angle inside rejected', normalizeRfcMessageId('<a<b>@x.com') === null);
 check('rfc empty rejected', normalizeRfcMessageId('') === null);
 // Threaded open email
-const threaded = emailFor({ kind: 'open', subject: 'Hello', recipients: '["bob@example.com"]', first_open_at: '2026-07-15T15:04:00.000Z', rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
+const threaded = emailFor({ kind: 'open', subject: 'Hello', recipients: '["bob@example.com"]', first_open_at: '2026-07-15T15:04:00.000Z', opened_at_list: ['2026-07-15T15:04:00.000Z', '2026-07-15T16:10:00.000Z'], rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('threaded subject Re', threaded.subject === 'Re: Hello', threaded.subject);
 check('threaded headers', threaded.headers && threaded.headers['In-Reply-To'] === '<orig@mail.example.com>' && threaded.headers.References === '<orig@mail.example.com>', JSON.stringify(threaded.headers));
-check('threaded time EDT local', /11:04 AM EDT/.test(threaded.text), threaded.text);
+check('threaded body heading updated', threaded.text.startsWith(`Your email was read!
+
+Subject: Hello
+To: bob@example.com
+Opened:
+- `), threaded.text);
+check('threaded opens listed oldest to latest in local time', threaded.text.includes(`- Jul 15, 2026, 11:04 AM EDT\n- Jul 15, 2026, 12:10 PM EDT`), threaded.text);
 check('threaded no raw UTC in body', !/2026-07-15T15:04/.test(threaded.text), threaded.text);
 // Blank subject, no RFC: isolated subject with recipient + short id, no headers key
 const blank = emailFor({ kind: 'open', subject: '', recipients: '["sam@example.com"]', first_open_at: '2026-01-15T15:04:00.000Z', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('blank subject isolated', blank.subject.startsWith('Opened: (No subject) to sam@example.com [abcd1234]'), blank.subject);
+check('blank open body uses bullet list', blank.text.includes(`Opened:
+- Jan 15, 2026, 10:04 AM EST`), blank.text);
 check('blank no fabricated headers', !('headers' in blank), JSON.stringify(Object.keys(blank)));
 // Click email includes formatted local time and URL
 const click = emailFor({ kind: 'click', subject: 'Hi', recipients: '["bob@example.com"]', clicked_at: '2026-01-15T15:04:00.000Z', click_url: 'https://example.com/a?x=1#frag', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });

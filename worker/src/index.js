@@ -474,18 +474,41 @@ function emailFor(job, settings = {}) {
     return headers ? { ...message, headers } : message;
   }
   if (job.kind === 'open') {
-    const when = formatLocalTime(job.first_open_at, settings);
+    let openedAt = [];
+    if (Array.isArray(job.opened_at_list)) openedAt = job.opened_at_list;
+    else if (typeof job.opened_at_list === 'string' && job.opened_at_list.trim()) {
+      try { openedAt = JSON.parse(job.opened_at_list); } catch { openedAt = [job.opened_at_list]; }
+    }
+    openedAt = openedAt.map(value => String(value || '').trim()).filter(Boolean);
+    if (!openedAt.length && job.first_open_at) openedAt = [job.first_open_at];
+    const lines = openedAt
+      .map(value => formatLocalTime(value, settings))
+      .filter(Boolean)
+      .map(value => `- ${value}`);
+    if (!lines.length) lines.push(`- ${formatLocalTime(job.first_open_at || job.due_at, settings)}`);
     return decorate({
       subject: mailSubject('Opened'),
-      text: `Your email was opened.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nFirst opened: ${when}\n`
+      text: `Your email was read!
+
+Subject: ${displaySubject}
+To: ${recipients}
+Opened:
+${lines.join('\n')}
+`
     });
   }
   if (job.kind === 'click') {
     const when = formatLocalTime(job.clicked_at || job.due_at, settings);
-    const urlLine = job.click_url ? `\nLink: ${job.click_url}` : '';
+    const urlLine = job.click_url ? `
+Link: ${job.click_url}` : '';
     return decorate({
       subject: mailSubject('Link clicked'),
-      text: `A tracked link in your email was clicked.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nClicked: ${when}${urlLine}\n`
+      text: `A tracked link in your email was clicked.
+
+Subject: ${displaySubject}
+To: ${recipients}
+Clicked: ${when}${urlLine}
+`
     });
   }
   const hours = Number(String(job.kind).replace('reminder', ''));
@@ -550,6 +573,15 @@ async function deliverDue(env, onlyId = null) {
     const job = await env.DB.prepare(`SELECT j.*, m.subject, m.recipients, m.rfc_message_id AS rfc_message_id,
       m.sent_at AS message_sent_at, m.first_open_at FROM notification_jobs j
       JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(candidate.id).first();
+    if (job && job.kind === 'open') {
+      try {
+        const opened = await env.DB.prepare('SELECT opened_at FROM open_events WHERE message_id = ? ORDER BY opened_at')
+          .bind(job.message_id).all();
+        job.opened_at_list = (opened.results || []).map(row => row.opened_at).filter(Boolean);
+      } catch {
+        job.opened_at_list = job.first_open_at ? [job.first_open_at] : [];
+      }
+    }
     if (job && job.kind === 'click' && !job.click_url) {
       try {
         const latestClick = await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
