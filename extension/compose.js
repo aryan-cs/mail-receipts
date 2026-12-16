@@ -1717,7 +1717,7 @@
   function calDayLabel(dateStr) {
     const d = new Date(dateStr + "T12:00:00");
     if (!Number.isFinite(d.getTime())) return dateStr;
-    return d.toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric" });
+    return d.toLocaleDateString([], { weekday: "short", month: "short", day: "numeric" });
   }
 
   function openBestTimePopup(state, anchor) {
@@ -1803,9 +1803,9 @@
       const first = days[0] ? new Date(days[0].date + "T12:00:00") : weekStart;
       const last = days[days.length - 1] ? new Date(days[days.length - 1].date + "T12:00:00") : weekStart;
       if (first.getMonth() === last.getMonth()) {
-        monthLabel.textContent = first.toLocaleDateString("en-US", { month: "long", year: "numeric" });
+        monthLabel.textContent = first.toLocaleDateString([], { month: "long", year: "numeric" });
       } else {
-        monthLabel.textContent = first.toLocaleDateString("en-US", { month: "short" }) + " \u2013 " + last.toLocaleDateString("en-US", { month: "short", year: "numeric" });
+        monthLabel.textContent = first.toLocaleDateString([], { month: "short" }) + " \u2013 " + last.toLocaleDateString([], { month: "short", year: "numeric" });
       }
       popup.dataset.weekStart = data.weekStart || calDateStr(weekStart);
       let sentTotal = 0, schedTotal = 0;
@@ -2549,7 +2549,7 @@
     state.pendingScheduledAt = null;
     state.awaitingScheduleAt = null;
     clearStatus(state);
-    setStatus(state, "Scheduled with tracking for " + new Date(scheduledAt).toLocaleString() + ".");
+    setStatus(state, "Scheduled with tracking for " + new Date(scheduledAt).toLocaleString([], {month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit', timeZoneName: 'short'}) + ".");
     return true;
   }
 

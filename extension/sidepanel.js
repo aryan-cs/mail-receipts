@@ -275,7 +275,7 @@ function renderSnapshot(snapshot) {
   elements.filters.hidden = rows.length === 0;
   elements.rowCount.hidden = rows.length === 0;
   if (Number.isFinite(snapshot.capturedAt)) {
-    elements.lastUpdated.textContent = `Last checked ${new Date(snapshot.capturedAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit'})} · Only visible Sent rows appear here.`;
+    elements.lastUpdated.textContent = `Last checked ${new Date(snapshot.capturedAt).toLocaleTimeString([], {hour: 'numeric', minute: '2-digit', timeZoneName: 'short'})} · Only visible Sent rows appear here.`;
   } else {
     elements.lastUpdated.textContent = 'Only messages visible in Sent appear here.';
   }
