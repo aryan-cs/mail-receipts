@@ -60,6 +60,7 @@ vm.createContext(sandbox);
 vm.runInContext(
   extract(src, 'function extensionPage(sender) {') +
   extract(src, 'function gmailPage(sender) {') +
+  extract(src, 'function eventCount(value) {') +
   extract(src, 'function publishOpenEvent(payload) {') +
   extract(src, 'function publishClickEvent(payload) {') +
   clickHandlerSrc,
@@ -93,6 +94,12 @@ vm.runInContext(
   sandbox.publishOpenEvent({ id: 'm3', subject: 's'.repeat(200), openCount: 'x' });
   const lastOpen = sentMessages.filter(m => m.type === 'SERVICE_OPEN_EVENT').pop();
   check('open subject sliced to 120 and bad count defaults to 1', lastOpen.event.subject.length === 120 && lastOpen.event.openCount === 1, lastOpen.event.subject.length + '/' + lastOpen.event.openCount);
+  sandbox.publishOpenEvent({ id: 'm3', subject: 'Null count', openCount: null });
+  check('open null count defaults to 1', sentMessages.filter(m => m.type === 'SERVICE_OPEN_EVENT').pop().event.openCount === 1);
+  sandbox.publishOpenEvent({ id: 'm3', subject: 'Negative count', openCount: -3 });
+  check('open negative count defaults to 1', sentMessages.filter(m => m.type === 'SERVICE_OPEN_EVENT').pop().event.openCount === 1);
+  sandbox.publishOpenEvent({ id: 'm3', subject: 'Fractional count', openCount: 2.9 });
+  check('open fractional count truncates', sentMessages.filter(m => m.type === 'SERVICE_OPEN_EVENT').pop().event.openCount === 2);
 
   // Click alerts: same one-alert-per-message contract, URL sanitized.
   sandbox.publishClickEvent({ id: 'm1', subject: 'Quarterly report', url: 'https://example.com/a', clickCount: 1 });
@@ -104,6 +111,10 @@ vm.runInContext(
   const clickEventMsg = sentMessages.filter(m => m.type === 'SERVICE_CLICK_EVENT').pop();
   check('click event url sliced and non-string link id dropped', clickEventMsg.event.url.length === 2048 && clickEventMsg.event.linkId === null, clickEventMsg.event.url.length + '/' + clickEventMsg.event.linkId);
   check('blank subject first click message', created[created.length - 1].options.message === 'A tracked link was clicked.', created[created.length - 1].options.message);
+  sandbox.publishClickEvent({ id: 'm5', subject: 'Zero count', url: 'https://example.com/', clickCount: 0 });
+  check('click zero count defaults to 1', sentMessages.filter(m => m.type === 'SERVICE_CLICK_EVENT').pop().event.clickCount === 1);
+  sandbox.publishClickEvent({ id: 'm5', subject: 'Fractional count', url: 'https://example.com/', clickCount: 4.7 });
+  check('click fractional count truncates', sentMessages.filter(m => m.type === 'SERVICE_CLICK_EVENT').pop().event.clickCount === 4);
 
   // Notification click handling: dismiss, then open the panel.
   check('click listener registered', typeof clickListener === 'function');

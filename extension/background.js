@@ -272,13 +272,18 @@ async function connectLiveSocket() {
   });
 }
 
+function eventCount(value) {
+  const count = Number(value);
+  return Number.isFinite(count) && count >= 1 ? Math.trunc(count) : 1;
+}
+
 function publishOpenEvent(payload) {
   const event = {
     id: payload.id,
     subject: typeof payload.subject === "string" ? payload.subject.slice(0, 120) : "",
     firstOpenAt: payload.firstOpenAt ?? null,
     lastOpenAt: payload.lastOpenAt ?? null,
-    openCount: Number.isFinite(Number(payload.openCount)) ? Number(payload.openCount) : 1,
+    openCount: eventCount(payload.openCount),
     first: Boolean(payload.first)
   };
 
@@ -311,7 +316,7 @@ function publishClickEvent(payload) {
     url: typeof payload.url === "string" ? payload.url.slice(0, 2048) : "",
     subject: typeof payload.subject === "string" ? payload.subject.slice(0, 120) : "",
     clickedAt: payload.clickedAt ?? null,
-    clickCount: Number.isFinite(Number(payload.clickCount)) ? Number(payload.clickCount) : 1
+    clickCount: eventCount(payload.clickCount)
   };
 
   try {
