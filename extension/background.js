@@ -567,8 +567,11 @@ async function handleServiceMessage(message) {
         ? message.recipients.filter(value => typeof value === "string").map(value => value.slice(0, 320)).slice(0, 100)
         : [];
       if (!recipients.length) throw new Error("Add at least one recipient before tracking this message.");
+      // Drop links over the Worker limit instead of truncating them: a
+      // truncated URL would store a destination nobody can match, while a
+      // dropped link simply stays untracked in compose.
       const links = Array.isArray(message.links)
-        ? message.links.filter(value => typeof value === "string").map(value => value.slice(0, 2048)).slice(0, 50)
+        ? message.links.filter(value => typeof value === "string" && value.length <= 2048).slice(0, 50)
         : [];
       const clientRequestId = typeof message.clientRequestId === "string" && message.clientRequestId
         ? message.clientRequestId.slice(0, 128)
