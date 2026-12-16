@@ -290,9 +290,58 @@ async function newPage(browser, scheme) {
           marginRight: badgeStyle ? badgeStyle.marginRight : ''
         };
       });
-      check('thread gray matches native header gray #4A4A4A at full opacity', threadGray.mutedFill === 'rgb(74, 74, 74)' && threadGray.questionColor === 'rgb(74, 74, 74)' && threadGray.questionOpacity === '1', JSON.stringify(threadGray));
+      check('thread gray matches native header gray #454746 at full opacity', threadGray.mutedFill === 'rgb(69, 71, 70)' && threadGray.questionColor === 'rgb(69, 71, 70)' && threadGray.questionOpacity === '1', JSON.stringify(threadGray));
       check('thread badge shifts 6px right within same footprint', threadGray.marginLeft === '12px' && threadGray.marginRight === '-4px', JSON.stringify(threadGray));
       await page.screenshot({path: path.join(OUT, 'thread-bare-time-light.png'), fullPage: true});
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-live-shape: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        const first = document.querySelectorAll('.adn')[0];
+        if (!first) return;
+        const senderCell = first.querySelector('td');
+        const sender = first.querySelector('.gD');
+        if (sender) {
+          sender.removeAttribute('email');
+          sender.textContent = 'Aryan Gupta';
+          const go = document.createElement('span');
+          go.className = 'go';
+          go.textContent = '<aryan.cs.app@gmail.com>';
+          sender.after(go);
+        }
+        const recip = first.querySelector('.g2');
+        if (recip) {
+          const plain = document.createElement('div');
+          plain.textContent = 'to Aryan ▾';
+          recip.replaceWith(plain);
+        }
+        const stamp = first.querySelector('span.g3');
+        if (stamp) {
+          stamp.removeAttribute('title');
+          stamp.textContent = '7:15 PM (1 hour ago)';
+        }
+        if (senderCell) senderCell.setAttribute('aria-label', 'to Aryan');
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const liveShape = await page.evaluate(() => {
+        const first = document.querySelectorAll('.mail-view-own-thread-badge')[0];
+        const question = document.querySelectorAll('.mail-view-own-thread-badge')[2];
+        const path = first ? first.querySelector('svg.mail-view-own-check path') : null;
+        return {
+          checks: first ? first.dataset.checks : null,
+          state: first ? first.dataset.state : null,
+          mutedFill: path ? getComputedStyle(path).fill : '',
+          questionColor: question ? getComputedStyle(question).color : ''
+        };
+      });
+      check('live screenshot header shape still resolves to tracked single gray', liveShape.checks === 'single-gray' && liveShape.state === 'unopened', JSON.stringify(liveShape));
+      check('live screenshot thread muted color matches native header icons #454746', liveShape.mutedFill === 'rgb(69, 71, 70)' && liveShape.questionColor === 'rgb(69, 71, 70)', JSON.stringify(liveShape));
+      await page.screenshot({path: path.join(OUT, 'thread-live-shape-light.png'), fullPage: true});
       await ctx.close();
     }
     {
