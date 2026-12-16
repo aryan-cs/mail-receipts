@@ -242,6 +242,12 @@ async function newPage(browser, scheme) {
       await page.screenshot({path: path.join(OUT, 'thread-dark.png'), fullPage: true});
       const got = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks).join(','));
       check('dark thread checks sequence', got === 'single-gray,double-green,question', got);
+      const darkThreadMutedFill = await page.evaluate(() => {
+        const b = document.querySelectorAll('.mail-view-own-thread-badge')[0];
+        const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
+        return pth ? getComputedStyle(pth).fill : '';
+      });
+      check('dark thread muted gray is #9AA0A6', darkThreadMutedFill === 'rgb(154, 160, 166)', darkThreadMutedFill);
       await ctx.close();
     }
     {
@@ -266,6 +272,22 @@ async function newPage(browser, scheme) {
         return pth ? getComputedStyle(pth).fill : '';
       });
       check('opened thread double green is vivid', bareThread[1].checks === 'double-green' && threadGreenFill === 'rgb(13, 101, 45)', JSON.stringify(bareThread[1]) + ' fill=' + threadGreenFill);
+      const threadGray = await page.evaluate(() => {
+        const badges = document.querySelectorAll('.mail-view-own-thread-badge');
+        const mutedPath = badges[0] ? badges[0].querySelector('svg.mail-view-own-check path') : null;
+        const questionBadge = badges[2] || null;
+        const questionSvg = questionBadge ? questionBadge.querySelector('svg.mail-view-own-check') : null;
+        const badgeStyle = badges[0] ? getComputedStyle(badges[0]) : null;
+        return {
+          mutedFill: mutedPath ? getComputedStyle(mutedPath).fill : '',
+          questionColor: questionBadge ? getComputedStyle(questionBadge).color : '',
+          questionOpacity: questionSvg ? getComputedStyle(questionSvg).opacity : '',
+          marginLeft: badgeStyle ? badgeStyle.marginLeft : '',
+          marginRight: badgeStyle ? badgeStyle.marginRight : ''
+        };
+      });
+      check('thread gray matches native header gray #4A4A4A at full opacity', threadGray.mutedFill === 'rgb(74, 74, 74)' && threadGray.questionColor === 'rgb(74, 74, 74)' && threadGray.questionOpacity === '1', JSON.stringify(threadGray));
+      check('thread badge shifts 6px right within same footprint', threadGray.marginLeft === '12px' && threadGray.marginRight === '-4px', JSON.stringify(threadGray));
       await page.screenshot({path: path.join(OUT, 'thread-bare-time-light.png'), fullPage: true});
       await ctx.close();
     }

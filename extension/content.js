@@ -362,7 +362,7 @@
 
   // Own tracking service: Sent badges and detail timeline.
   const OWN_CACHE_MS = 30000;
-  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;--mv-green-hover:#0d652d;--mv-green-dim:#5b9a68;--mv-on-mute-hover:#3c4043;--mv-on-mute-dim:#9aa0a6;--mv-muted-thread:#5f6368;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
+  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;--mv-green-hover:#0d652d;--mv-green-dim:#5b9a68;--mv-on-mute-hover:#3c4043;--mv-on-mute-dim:#9aa0a6;--mv-muted-thread:#4a4a4a;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-badge:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
 .mail-view-own-badge[data-state="opened"]{color:var(--mv-green)}
 .mail-view-own-badge[data-state="clicked"]{color:var(--mv-green)}
@@ -382,6 +382,8 @@ tr .mail-view-own-cell .mail-view-own-badge[data-unread="true"] .mv-check-muted{
 tr .mail-view-own-cell .mail-view-own-badge[data-unread="true"][data-checks="question"]{color:var(--mv-on-mute)}
 .mail-view-own-badge.mail-view-own-thread-badge .mv-check-green{fill:var(--mv-green-hover)}
 .mail-view-own-badge.mail-view-own-thread-badge .mv-check-muted{fill:var(--mv-muted-thread)}
+.mail-view-own-badge.mail-view-own-thread-badge[data-checks="question"]{color:var(--mv-muted-thread)}
+.mail-view-own-badge.mail-view-own-thread-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
 tr:hover .mail-view-own-badge[data-state="opened"] .mv-check-green,tr:hover .mail-view-own-badge[data-state="clicked"] .mv-check-green{fill:var(--mv-green-hover)}
 tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .mail-view-own-badge[data-state="tracked"] .mv-check-muted{fill:var(--mv-on-mute-hover)}
 tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"]{color:var(--mv-on-mute-hover)}
@@ -391,7 +393,7 @@ tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opaci
 .mail-view-own-check .mv-check-green{fill:var(--mv-green)}
 .mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
 .mail-view-own-visually-hidden{display:none}
-.mail-view-own-thread-badge{width:28px;height:28px;min-width:28px;margin:0 2px 0 6px;vertical-align:middle}.mail-view-own-thread-badge .mail-view-own-check{width:20px!important;height:20px!important}
+.mail-view-own-thread-badge{width:28px;height:28px;min-width:28px;margin:0 -4px 0 12px;vertical-align:middle}.mail-view-own-thread-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:6px}
 .mail-view-own-stats-badge .mail-view-own-check{width:20px;height:20px}
 .mail-view-own-cell{white-space:nowrap;padding:0 2px;vertical-align:middle;line-height:0}
@@ -418,7 +420,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 .mail-view-own-time{margin-left:8px;color:var(--mv-on-mute)}
 .mail-view-own-eventurl{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail-view-own-empty{color:var(--mv-on-dim);margin:0}
-@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#34a853;--mv-green-hover:#2b8a46;--mv-green-dim:#81c995;--mv-on-mute-hover:#c9cbc9;--mv-on-mute-dim:#80868b;--mv-muted-thread:#80868b}}`;
+@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#34a853;--mv-green-hover:#2b8a46;--mv-green-dim:#81c995;--mv-on-mute-hover:#c9cbc9;--mv-on-mute-dim:#80868b;--mv-muted-thread:#9aa0a6}}`;
 
   let ownRows = [];
   let ownFetchedAt = 0;
