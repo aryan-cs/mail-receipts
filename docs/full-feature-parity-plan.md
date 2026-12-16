@@ -328,7 +328,7 @@ This section records tested behavior only. Local Worker/D1 integration and headl
 | `MV-09` | Partial | The side panel provides the message list, search, status filters, per-message timeline detail, and settings. List loading now follows Worker pages beyond 1,000 records. Record deletion, export, charts, period comparison, and recipient history are not implemented. |
 | `MV-10` | Blocked | Multi-recipient identity stays blocked until real per-recipient delivery exists. Mail View must never invent a recipient identity from a shared pixel. |
 | `MV-11` | Preserved | The read-only TrackMailBox and Mailsuite status adapters in `content.js` are unchanged by this slice and read only what those extensions render on the current page. |
-| `MV-12` | Partial | This slice passed syntax checks, manifest JSON validation, a Worker dry run, local D1 integration, and headless fixtures, with no manifest diff and no `extension/content/` directory. Deploy, extension reload, and signed-in Gmail gates are still pending Paid Thread review, so the release is not ready. |
+| `MV-12` | Partial | This slice passed syntax checks, manifest JSON validation, a Worker dry run, local D1 integration, and headless fixtures, with no manifest diff and no `extension/content/` directory. Worker is deployed (version d252573a-48d4-44b9-b1e1-2ec79a514586, migration 0006 applied remotely before deploy). Extension reload in the visible browser and signed-in real Gmail verification are still pending: headless copied-profile sign-in was rejected by Google with "This browser or app may not be secure", so the release is not verified on the real account yet. |
 
 ## Current Mail View status
 

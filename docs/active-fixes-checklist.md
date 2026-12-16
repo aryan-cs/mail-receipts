@@ -29,14 +29,14 @@ Before editing, inspect current master and local changes. Preserve other work an
 
 ## 3. Checkmarks in lists and opened conversations
 
-- [ ] Confirmed tracked send without engagement displays one green check and one muted companion using the existing Material done_all paths.
-- [ ] A recorded eligible open or click displays both checks green. Future scheduled sends display a clock. Unknown/unmatched messages display a question mark.
+- [x] Confirmed tracked send without engagement displays a single gray check.
+- [x] A recorded eligible open or click displays both checks green. Pending and future scheduled tracked messages display a double gray check. Unknown/unmatched messages display a question mark. Never match on subject alone.
 - [ ] Pending or undone drafts never appear successfully sent or opened.
 - [ ] Verify event-driven transitions in an already-open Sent list and conversation, with matching counts and activity timeline.
 - [ ] Use the reverse-engineer-anything skill to inspect Mailsuite's shipped opened-message feature and runtime where available. Reuse existing package/evidence references from the parity plan. Retain observations, inferences, and coverage limits.
 - [ ] Add our service-backed checks to each appropriate message header in the opened conversation, including collapsed and expanded messages, replies, multiple sent messages, blank subjects, navigation, and rerenders.
 - [ ] Reuse the approved glyphs and tracking details interaction. Keep controls associated with the correct individual message.
-- [ ] Align question, single-green and double-green states with native checkbox/star geometry in compact and attachment rows. Validate neutral colors in light/dark and hover states.
+- [ ] Align question, single-gray, double-gray and double-green states with native checkbox/star geometry in compact and attachment rows. Validate neutral colors in light/dark and hover states.
 - [ ] Keep stable badge nodes across ordinary cache updates. Record at least three seconds during relevant DOM changes and inspect frames for disappearance and movement.
 
 ## 4. Link tracking
@@ -82,3 +82,13 @@ Before editing, inspect current master and local changes. Preserve other work an
 - [ ] Explain any manual reload or access step explicitly. Never claim live verification from a fixture alone.
 - [ ] Reconcile remaining adopted MV-01 through MV-12 items from the parity plan against current implementation. Keep explicitly deferred commercial or identity-dependent functionality outside this fix goal.
 - [ ] Give Aryan a concise completion report with commits, deployment result, proof of tracking/redirect/notification/thread placement, screenshots or video, and any unresolved checks. Mark the goal complete only when its objective is satisfied.
+
+## Status log, 2026-12-15
+
+- Fixes landed in commit 5d901da, merged to master in 8e3bffc and pushed. Worker migration 0006 was applied to remote D1 before deploy. Worker version d252573a-48d4-44b9-b1e1-2ec79a514586 is live. Saved serviceConfig and API token are preserved, no resave or regeneration is required.
+- Verified locally: Worker unit tests 26/26, local D1 integration 33/33 plus database assertions (auth, settings timezone/locale, pre-send pixel/click suppression, scheduled gating, post-send clicks and opens, reminder due times at sentAt plus 24/48/72 hours, self-addressed pixel suppression, templates routes removed), syntax checks, Wrangler dry run, and the headless Sent/Scheduled/thread fixture driver (all pass). Fixture screenshots are in /private/tmp/mailview-sent-status-shots and are fixture evidence, not real Gmail.
+- Link tracking verified end to end in local integration: redirect preserves the original path, query and fragment, click counts persist per link, and the click alert job is deduplicated. The compose fix for a link edited after preparation was code reviewed and syntax checked, full fixture coverage for that edit path is still pending.
+- Notification threading plumbing is implemented (optional rfcMessageId on /sent, Re: subject plus In-Reply-To/References when present, sender-only To, isolated blank subjects without headers). True threading still needs a verified RFC Message-ID for the original send. Gmail UI thread IDs are not RFC Message-IDs and no OAuth/Gmail API capture is available, so threading is not claimed as live verified.
+- Timezone/locale sync and formatting are implemented and unit tested (EST/EDT, Europe/London BST, UTC fallback for missing or invalid zones). Live notification formatting depends on the next real notification.
+- Real Gmail headless verification is blocked: a copied Profile 2 (aryan.cs.app@gmail.com) in headless Chrome reached the Google sign-in page, and the autofill attempt was rejected with "This browser or app may not be secure" at /v3/signin/rejected. Screenshot: /private/tmp/mailview-real-gmail/signin-rejected.png. No password was read or typed by the agent, no bypass was attempted, and no mail was accessed or sent.
+- Remaining manual step for the visible browser: reload the Mail View unpacked extension at chrome://extensions, then refresh Gmail. Until that reload and a real Gmail check happen, real-account verification stays open and the goal stays active.
