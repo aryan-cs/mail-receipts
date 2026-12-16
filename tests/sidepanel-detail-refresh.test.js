@@ -45,6 +45,7 @@ async function launch() {
       window.__tabUpdatedListeners = [];
       window.__settingsUpdates = [];
       window.__settingsError = null;
+      window.__configureCalls = [];
       window.__listError = null;
       window.__mvListeners = [];
       const settings = { globalTrackingEnabled: true, linkTrackingEnabled: true, reminder24Enabled: true, reminder48Enabled: true, reminder72Enabled: true, autoTrackEnabled: true, timezone: 'America/New_York', locale: 'en-US' };
@@ -62,10 +63,12 @@ async function launch() {
             if (type === 'SERVICE_DETAIL') { window.__detailCalls += 1; return { ok: true, data: JSON.parse(JSON.stringify(window.__detail)) }; }
             if (type === 'SERVICE_GET_SETTINGS') return { ok: true, data: { ...settings } };
             if (type === 'SERVICE_UPDATE_SETTINGS') { window.__settingsUpdates.push(msg.settings || {}); if (window.__settingsError) return window.__settingsError; return { ok: true, data: { ...settings, ...(msg.settings || {}) } }; }
+            if (type === 'SERVICE_CONFIGURE') { window.__configureCalls.push({ serviceUrl: msg.serviceUrl, hasToken: !!msg.apiToken }); return { ok: true, data: {} }; }
             return { ok: true, data: {} };
           },
           onMessage: { addListener: (fn) => { window.__mvListeners.push(fn); } }
         },
+        permissions: { request: async () => true },
         tabs: {
           query: async () => { window.__tabQueries += 1; return [{ id: 4242, url: 'https://mail.google.com/mail/u/0/#sent' }]; },
           sendMessage: async () => ({ type: 'SNAPSHOT', url: 'https://mail.google.com/mail/u/0/#sent', view: 'sent', rows: [], capturedAt: 1700000000000 }),
@@ -260,6 +263,28 @@ async function launch() {
     await page.waitForFunction((b) => window.__tabQueries > b.tab && window.__listCalls > b.list, { tab: tabBefore, list: listBefore }, { timeout: 5000 });
     await page.waitForFunction(() => document.querySelector('#visibleCount')?.textContent === '0', null, { timeout: 5000 });
     check('panel refresh button requeries Gmail and reloads service rows', true);
+
+    // The config form validates before configuring: a malformed URL shows
+    // the error and sends nothing, while the same URL with a blank token
+    // keeps the saved token and saves through SERVICE_CONFIGURE.
+    await page.evaluate(() => {
+      document.querySelector('#serviceUrl').value = 'not a url';
+      document.querySelector('#serviceToken').value = 'fixture-token';
+      document.querySelector('#serviceConfigForm').requestSubmit();
+    });
+    await page.waitForFunction(() => document.querySelector('#serviceConfigMessage')?.textContent.includes('Enter a valid service URL.'), null, { timeout: 5000 });
+    const badState = await page.evaluate(() => document.querySelector('#serviceConfigMessage')?.dataset.state);
+    const badCalls = await page.evaluate(() => window.__configureCalls.length);
+    check('invalid service URL shows an error and configures nothing', badState === 'error' && badCalls === 0, 'state=' + badState + ' calls=' + badCalls);
+
+    await page.evaluate(() => {
+      document.querySelector('#serviceUrl').value = 'https://mail-tracker.example.com/';
+      document.querySelector('#serviceToken').value = '';
+      document.querySelector('#serviceConfigForm').requestSubmit();
+    });
+    await page.waitForFunction(() => document.querySelector('#serviceConfigMessage')?.textContent.includes('Service configuration saved.'), null, { timeout: 5000 });
+    const goodCall = await page.evaluate(() => window.__configureCalls[window.__configureCalls.length - 1] || null);
+    check('same-URL blank token saves with the token kept', !!goodCall && goodCall.serviceUrl === 'https://mail-tracker.example.com' && goodCall.hasToken === false, JSON.stringify(goodCall));
 
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-sidepanel-detail-refresh.png', fullPage: true });
