@@ -1353,12 +1353,32 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   function gmailPermMsgIdFor(container) {
     if (!container || !container.querySelectorAll) return null;
     const attrs = ['data-legacy-message-id', 'data-message-id', 'data-legacy-last-message-id'];
-    for (const element of [container, ...container.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')]) {
+    const seen = new Set();
+    const tryElement = (element) => {
+      if (!element || seen.has(element)) return null;
+      seen.add(element);
       for (const attr of attrs) {
         const value = element.getAttribute && element.getAttribute(attr);
         if (!value) continue;
         const clean = String(value).trim().replace(/^#/, '');
         if (/^msg-[af]:/i.test(clean)) return clean;
+      }
+      return null;
+    };
+    let node = container;
+    for (let depth = 0; node && depth < 10; depth += 1, node = node.parentElement) {
+      const found = tryElement(node);
+      if (found) return found;
+    }
+    for (const element of container.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')) {
+      const found = tryElement(element);
+      if (found) return found;
+    }
+    const scoped = container.closest && container.closest('[role="main"]');
+    if (scoped && scoped.querySelectorAll) {
+      for (const element of scoped.querySelectorAll('[data-legacy-message-id], [data-message-id], [data-legacy-last-message-id]')) {
+        const found = tryElement(element);
+        if (found) return found;
       }
     }
     return null;
@@ -1473,7 +1493,10 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
             }
           }
         }
-        if (record && kind === 'sent') void maybeBackfillThreadRfc(record, descriptor.key, resolvedSubject);
+        // A tracked message can later be opened from Inbox or a search result,
+        // especially for self-sends. Backfill the RFC Message-ID anywhere we
+        // positively matched the tracked record, not only in Sent.
+        if (record) void maybeBackfillThreadRfc(record, descriptor.key, resolvedSubject);
         let badgeInfo;
         if (!record) badgeInfo = {state: "untracked", label: "Untracked", checks: "question"};
         else if (kind === "scheduled") badgeInfo = {state: "tracked", label: "Tracked", checks: "double-gray"};
