@@ -571,7 +571,9 @@ async function deliverDue(env, onlyId = null) {
       AND next_attempt_at <= ?`).bind(lease, stamp, candidate.id, stamp, stamp).run();
     if (!claim.meta.changes) continue;
     const job = await env.DB.prepare(`SELECT j.*, m.subject, m.recipients, m.rfc_message_id AS rfc_message_id,
-      m.sent_at AS message_sent_at, m.first_open_at FROM notification_jobs j
+      m.sent_at AS message_sent_at, m.first_open_at,
+      (SELECT COUNT(*) FROM clicks c WHERE c.message_id = j.message_id) AS click_count
+      FROM notification_jobs j
       JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(candidate.id).first();
     if (job && job.kind === 'open') {
       try {
@@ -590,7 +592,7 @@ async function deliverDue(env, onlyId = null) {
       } catch { /* The click time in due_at still formats correctly. */ }
     }
     if (!job) continue;
-    if ((String(job.kind).startsWith('reminder') && job.first_open_at) || !job.message_sent_at) {
+    if ((String(job.kind).startsWith('reminder') && (job.first_open_at || Number(job.click_count || 0) > 0)) || !job.message_sent_at) {
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
         WHERE id = ? AND status = 'processing'`).bind(job.id).run();
       continue;
@@ -600,6 +602,18 @@ async function deliverDue(env, onlyId = null) {
         last_error = 'Provider outcome uncertain beyond idempotency window; inspect Resend before retrying'
         WHERE id = ?`).bind(job.id).run();
       continue;
+    }
+    if (String(job.kind).startsWith('reminder')) {
+      // A click during processing cancels only pending jobs, so recheck
+      // engagement right before sending. Clicks record no first_open_at.
+      const engaged = await env.DB.prepare(`SELECT m.first_open_at,
+        (SELECT COUNT(*) FROM clicks c WHERE c.message_id = j.message_id) AS click_count
+        FROM notification_jobs j JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(job.id).first();
+      if (engaged && (engaged.first_open_at || Number(engaged.click_count || 0) > 0)) {
+        await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
+          WHERE id = ? AND status = 'processing'`).bind(job.id).run();
+        continue;
+      }
     }
     try {
       const providerId = await sendResend(env, job, settings);
