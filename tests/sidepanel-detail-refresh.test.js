@@ -39,6 +39,10 @@ async function launch() {
         timeline: [{ type: 'created', at: '2026-12-15T13:00:00Z' }, { type: 'sent', at: '2026-12-15T13:01:00Z' }]
       };
       window.__detailCalls = 0;
+      window.__listCalls = 0;
+      window.__tabQueries = 0;
+      window.__tabActivatedListeners = [];
+      window.__tabUpdatedListeners = [];
       window.__listError = null;
       window.__mvListeners = [];
       const settings = { globalTrackingEnabled: true, linkTrackingEnabled: true, reminder24Enabled: true, reminder48Enabled: true, reminder72Enabled: true, autoTrackEnabled: true, timezone: 'America/New_York', locale: 'en-US' };
@@ -49,6 +53,7 @@ async function launch() {
             const type = msg && msg.type;
             if (type === 'SERVICE_GET_CONFIG') return { ok: true, data: { serviceUrl: 'https://mail-tracker.example.com', hasApiToken: true, permissionGranted: true, connected: true, deliverySupported: true } };
             if (type === 'SERVICE_LIST') {
+              window.__listCalls += 1;
               if (window.__listError) return window.__listError;
               return { ok: true, data: { rows: window.__rows } };
             }
@@ -60,10 +65,10 @@ async function launch() {
           onMessage: { addListener: (fn) => { window.__mvListeners.push(fn); } }
         },
         tabs: {
-          query: async () => [],
-          sendMessage: async () => undefined,
-          onActivated: { addListener: () => {} },
-          onUpdated: { addListener: () => {} }
+          query: async () => { window.__tabQueries += 1; return [{ id: 4242, url: 'https://mail.google.com/mail/u/0/#sent' }]; },
+          sendMessage: async () => ({ type: 'SNAPSHOT', url: 'https://mail.google.com/mail/u/0/#sent', view: 'sent', rows: [], capturedAt: 1700000000000 }),
+          onActivated: { addListener: (fn) => { window.__tabActivatedListeners.push(fn); } },
+          onUpdated: { addListener: (fn) => { window.__tabUpdatedListeners.push(fn); } }
         }
       };
     });
@@ -117,6 +122,74 @@ async function launch() {
     await page.waitForFunction(() => document.querySelector('#serviceEmptyState')?.textContent.includes('Could not load service messages'), null, { timeout: 5000 });
     const clearedRows = await page.evaluate(() => !document.querySelector('.service-detail-button'));
     check('auth refresh failure clears rows', clearedRows);
+
+    // Listener wiring: tab activation/update and live service events must
+    // refresh the right surface, and unrelated tabs must not.
+    await page.evaluate(() => { window.__listError = null; });
+    const tabQueryCount = () => page.evaluate(() => window.__tabQueries);
+    let q = await tabQueryCount();
+    await page.evaluate(() => { for (const fn of window.__tabActivatedListeners) fn({}); });
+    await page.waitForFunction((before) => window.__tabQueries > before, q, { timeout: 5000 });
+    check('tab activation refreshes the Gmail snapshot query', true);
+
+    q = await tabQueryCount();
+    await page.evaluate(() => { for (const fn of window.__tabUpdatedListeners) fn(9999, { status: 'complete' }); });
+    await page.waitForTimeout(350);
+    check('tab update for a different tab does not refresh', (await tabQueryCount()) === q);
+
+    q = await tabQueryCount();
+    await page.evaluate(() => { for (const fn of window.__tabUpdatedListeners) fn(4242, { status: 'loading' }); });
+    await page.waitForTimeout(350);
+    check('tab update without complete or url does not refresh', (await tabQueryCount()) === q);
+
+    q = await tabQueryCount();
+    await page.evaluate(() => { for (const fn of window.__tabUpdatedListeners) fn(4242, { status: 'complete' }); });
+    await page.waitForFunction((before) => window.__tabQueries > before, q, { timeout: 5000 });
+    check('active tab completion refreshes the Gmail snapshot query', true);
+
+    q = await tabQueryCount();
+    await page.evaluate(() => { for (const fn of window.__tabUpdatedListeners) fn(4242, { url: 'https://mail.google.com/mail/u/0/#sent' }); });
+    await page.waitForFunction((before) => window.__tabQueries > before, q, { timeout: 5000 });
+    check('active tab url change refreshes the Gmail snapshot query', true);
+
+    // A snapshot pushed for the active tab renders counts; the same push
+    // from another tab is ignored.
+    await page.evaluate(() => {
+      const snap = { type: 'SNAPSHOT', url: 'https://mail.google.com/mail/u/0/#sent', view: 'sent', capturedAt: 1700000000000,
+        rows: [{ status: 'opened' }, { status: 'tracked' }] };
+      for (const fn of window.__mvListeners) fn({ type: 'SNAPSHOT_UPDATED', snapshot: snap }, { tab: { id: 9999 } }, () => {});
+    });
+    await page.waitForTimeout(350);
+    const wrongTabVisible = await page.evaluate(() => document.querySelector('#visibleCount')?.textContent || '');
+    check('snapshot update from a different tab is ignored', wrongTabVisible !== '2', 'visible=' + wrongTabVisible);
+    await page.evaluate(() => {
+      const snap = { type: 'SNAPSHOT', url: 'https://mail.google.com/mail/u/0/#sent', view: 'sent', capturedAt: 1700000000000,
+        rows: [{ status: 'opened' }, { status: 'tracked' }] };
+      for (const fn of window.__mvListeners) fn({ type: 'SNAPSHOT_UPDATED', snapshot: snap }, { tab: { id: 4242 } }, () => {});
+    });
+    await page.waitForFunction(() => document.querySelector('#visibleCount')?.textContent === '2' && document.querySelector('#openedCount')?.textContent === '1', null, { timeout: 5000 });
+    check('snapshot update from the active tab renders counts', true);
+
+    // Live click and sent-confirmed events queue a service list refresh,
+    // and connection status flips the service state line.
+    let listCalls = await page.evaluate(() => window.__listCalls);
+    await page.evaluate(() => { for (const fn of window.__mvListeners) fn({ type: 'SERVICE_CLICK_EVENT', event: { id: 'msg1', clickCount: 1 } }, {}, () => {}); });
+    await page.waitForFunction((before) => window.__listCalls > before, listCalls, { timeout: 5000 });
+    check('click event queues a service list refresh', true);
+
+    listCalls = await page.evaluate(() => window.__listCalls);
+    await page.evaluate(() => { for (const fn of window.__mvListeners) fn({ type: 'SERVICE_SENT_CONFIRMED', event: { id: 'msg1' } }, {}, () => {}); });
+    await page.waitForFunction((before) => window.__listCalls > before, listCalls, { timeout: 5000 });
+    check('sent-confirmed event queues a service list refresh', true);
+
+    await page.evaluate(() => { for (const fn of window.__mvListeners) fn({ type: 'SERVICE_CONNECTION_STATUS', connected: false }, {}, () => {}); });
+    await page.waitForFunction(() => document.querySelector('#serviceState')?.textContent.includes('offline'), null, { timeout: 5000 });
+    check('connection loss marks live updates offline', true);
+
+    listCalls = await page.evaluate(() => window.__listCalls);
+    await page.evaluate(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    await page.waitForFunction((before) => window.__listCalls > before, listCalls, { timeout: 8000 });
+    check('returning to the panel refreshes service rows', true);
 
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-sidepanel-detail-refresh.png', fullPage: true });
