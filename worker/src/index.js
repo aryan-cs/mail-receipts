@@ -175,7 +175,7 @@ async function recordOpen(env, id, userAgent = null) {
   try {
     const guardRow = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first();
     if (!guardRow?.sent_at || Date.parse(guardRow.sent_at) > Date.now()) return;
-  } catch { return; }
+  } catch (error) { console.error('Open guard lookup failed', error); return; }
   const stamp = now();
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE messages SET
@@ -207,7 +207,7 @@ async function recordClick(env, link, request) {
     const messageRow = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?')
       .bind(link.message_id).first();
     if (!messageRow?.sent_at || Date.parse(messageRow.sent_at) > Date.now()) return null;
-  } catch { return null; }
+  } catch (error) { console.error('Click guard lookup failed', error); return null; }
   const clickId = crypto.randomUUID();
   const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
   const ipHash = await hashIp(request);
@@ -595,7 +595,13 @@ async function deliverDue(env, onlyId = null) {
         if (latestClick) { job.click_url = latestClick.url; job.clicked_at = latestClick.clicked_at; }
       } catch { /* The click time in due_at still formats correctly. */ }
     }
-    if (!job) continue;
+    if (!job) {
+      // The job claimed fine but its message row is gone (or the join missed).
+      // Fail it terminally instead of reclaiming and re-claiming it forever.
+      await env.DB.prepare(`UPDATE notification_jobs SET status = 'failed', locked_until = NULL,
+        last_error = 'Message missing for job' WHERE id = ? AND locked_until = ?`).bind(candidate.id, lease).run();
+      continue;
+    }
     if ((String(job.kind).startsWith('reminder') && (job.first_open_at || Number(job.click_count || 0) > 0)) || !job.message_sent_at) {
       await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
         WHERE id = ? AND status = 'processing' AND locked_until = ?`).bind(job.id, lease).run();
@@ -779,10 +785,16 @@ export default {
         await env.DB.batch(statements);
       } catch (error) {
         // Two concurrent creates with the same key can both pass the lookup.
-        // The unique index lets one win; replay the winner instead of failing.
+        // The unique index lets one win. Replay the winner only when it holds
+        // the same subject and recipients; a different message under the same
+        // key is a 409, exactly like the pre-check above.
         if (!clientRequestId) throw error;
-        const raced = await env.DB.prepare('SELECT id FROM messages WHERE client_request_id = ?').bind(clientRequestId).first();
+        const raced = await env.DB.prepare('SELECT id, subject, recipients FROM messages WHERE client_request_id = ?').bind(clientRequestId).first();
         if (!raced) throw error;
+        const racedRecipients = JSON.stringify(body.recipients.map(x => x.trim()));
+        if (raced.subject !== body.subject.trim() || racedRecipients !== raced.recipients) {
+          return json({ error: 'clientRequestId was already used for a different message' }, 409);
+        }
         return replayFor(raced);
       }
       return json({
