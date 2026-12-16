@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, getCalendar, tokenEquals, isSelfViewRequest, getSettings } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, getCalendar, getBestTime, tokenEquals, isSelfViewRequest, getSettings } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -91,6 +91,32 @@ const janLegacy = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.00
 check('calendar legacy offset buckets winter open at 14 UTC', janLegacy.bestCombos[0] && janLegacy.bestCombos[0].hour === 14 && janLegacy.timeZone === null, JSON.stringify(janLegacy.bestCombos[0]));
 const julCal = await getCalendar(calEnv([{ opened_at: '2026-07-06T14:30:00.000Z' }], []), 0, '2026-07-06', 'America/New_York');
 check('calendar zone buckets summer open at 10am EDT', julCal.bestCombos[0] && julCal.bestCombos[0].hour === 10 && julCal.bestCombos[0].weekday === 1, JSON.stringify(julCal.bestCombos[0]));
+
+// Best Time source selection: history requires at least 20 samples with a
+// repeated top combo; sparse or all-unique data stays labelled fallback,
+// and fallback opens stay null so nothing is presented as recorded history.
+const mondayOpens = n => Array.from({ length: n }, (_, i) => ({ opened_at: `2026-01-${String(5 + (i % 4) * 7).padStart(2, '0')}T09:00:00.000Z` }));
+const histBest = await getBestTime(calEnv(mondayOpens(25), []), 0, null);
+check('best-time dense history reported', histBest.source === 'history' && histBest.sampleSize === 25, JSON.stringify({ source: histBest.source, sampleSize: histBest.sampleSize }));
+check('best-time history suggestion is the monday 9am combo', histBest.suggestions[0] && histBest.suggestions[0].source === 'history' && histBest.suggestions[0].weekday === 1 && histBest.suggestions[0].hour === 9 && histBest.suggestions[0].opens === 25, JSON.stringify(histBest.suggestions[0]));
+check('best-time history suggestions stay in the future', Date.parse(histBest.suggestions[0].date + 'T09:00:00Z') > Date.now(), histBest.suggestions[0].date);
+check('best-time weekday and hour totals match sample', histBest.byWeekday.reduce((a, b) => a + b.count, 0) === 25 && histBest.byHour.reduce((a, b) => a + b.count, 0) === 25 && histBest.byHour[9].count === 25);
+const sparseBest = await getBestTime(calEnv(mondayOpens(3), []), 0, null);
+check('best-time sparse data stays fallback', sparseBest.source === 'fallback' && sparseBest.sampleSize === 3 && sparseBest.suggestions.length === 3 && sparseBest.suggestions.every(sg => sg.source === 'fallback' && sg.opens === null), JSON.stringify(sparseBest.suggestions));
+const uniqueOpens = [...Array.from({ length: 24 }, (_, h) => ({ opened_at: `2026-01-05T${String(h).padStart(2, '0')}:00:00.000Z` })), { opened_at: '2026-01-06T00:00:00.000Z' }];
+const uniqueBest = await getBestTime(calEnv(uniqueOpens, []), 0, null);
+check('best-time all-unique combos stay fallback', uniqueBest.source === 'fallback' && uniqueBest.sampleSize === 25 && uniqueBest.suggestions.every(sg => sg.source === 'fallback'), uniqueBest.source);
+const histCal = await getCalendar(calEnv(mondayOpens(25), []), 0, '2026-01-05', null);
+check('calendar dense history suggestion', histCal.source === 'history' && histCal.suggestions[0] && histCal.suggestions[0].date === '2026-01-05' && histCal.suggestions[0].hour === 9 && histCal.suggestions[0].opens === 25 && histCal.suggestions[0].source === 'history', JSON.stringify(histCal.suggestions[0]));
+const sparseCal = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.000Z' }], []), 0, '2026-01-05', null);
+check('calendar sparse data stays fallback', sparseCal.source === 'fallback' && sparseCal.suggestions.length > 0 && sparseCal.suggestions.every(sg => sg.source === 'fallback' && sg.opens === null), JSON.stringify(sparseCal.suggestions));
+
+// Database failures degrade to empty fallback data instead of throwing.
+const throwEnv = { DB: { prepare() { throw new Error('db down'); } } };
+const failedBest = await getBestTime(throwEnv, 0, null);
+check('best-time DB failure falls back empty', failedBest.sampleSize === 0 && failedBest.source === 'fallback' && failedBest.suggestions.length === 3 && failedBest.byHour.every(h => h.count === 0), String(failedBest.sampleSize));
+const failedCal = await getCalendar(throwEnv, 0, '2026-01-05', null);
+check('calendar DB failure returns an empty week', failedCal.days.length === 7 && failedCal.days.every(d => d.sentCount === 0 && d.openCount === 0 && d.scheduledCount === 0), failedCal.weekStart);
 
 // Token comparison: exact matches pass, everything else fails closed.
 check('token equal', tokenEquals('test-token-local', 'test-token-local') === true);
