@@ -707,12 +707,13 @@ async function deliverDue(env, onlyId = null) {
       continue;
     }
     if (String(job.kind).startsWith('reminder')) {
-      // A reminder kind disabled after the send marker must not send:
+      // Global tracking off, or a reminder kind disabled after the send
+      // marker, must not send:
       // the send-time gate created these jobs under older settings.
       // The strict === false check keeps the fail-open default when the
       // settings load produced no value for this kind.
       const reminderSetting = REMINDER_SETTING[job.kind];
-      if (reminderSetting && settings[reminderSetting] === false) {
+      if ((reminderSetting && settings[reminderSetting] === false) || settings.globalTrackingEnabled === false) {
         await env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled', locked_until = NULL
           WHERE id = ? AND status = 'processing' AND locked_until = ?`).bind(job.id, lease).run();
         continue;

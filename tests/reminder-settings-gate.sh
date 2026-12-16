@@ -23,4 +23,10 @@ ID1=$(echo "$SETUP" | python3 -c "import json,sys; print(json.load(sys.stdin)['T
 ID2=$(echo "$SETUP" | python3 -c "import json,sys; print(json.load(sys.stdin)['CTL']['id'])")
 curl -s -o /dev/null http://127.0.0.1:8799/cdn-cgi/local/scheduled
 sleep 2
-npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --json --command "SELECT j.message_id, j.kind, j.status, j.attempts, j.last_error FROM notification_jobs j WHERE (j.message_id = '$ID1' AND j.kind = 'reminder24') OR (j.message_id = '$ID2' AND j.kind = 'reminder48') ORDER BY j.message_id;" 2>/dev/null | python3 "$ROOT/tests/reminder-settings-gate.py" check "$ID1" "$ID2"
+npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --json --command "SELECT j.message_id, j.kind, j.status, j.attempts, j.last_error FROM notification_jobs j WHERE (j.message_id = '$ID1' AND j.kind = 'reminder24') OR (j.message_id = '$ID2' AND j.kind = 'reminder48') ORDER BY j.message_id;" 2>/dev/null | python3 "$ROOT/tests/reminder-settings-gate.py" check "$ID1" "$ID2" || exit 1
+# Second pass: global tracking off after the send marker must also cancel.
+SETUP2=$(python3 "$ROOT/tests/reminder-settings-gate.py" setup-global) || exit 1
+ID3=$(echo "$SETUP2" | python3 -c "import json,sys; print(json.load(sys.stdin)['GTGT']['id'])")
+curl -s -o /dev/null http://127.0.0.1:8799/cdn-cgi/local/scheduled
+sleep 2
+npx wrangler d1 execute mail-tracker --local --config wrangler.jsonc --json --command "SELECT j.message_id, j.kind, j.status, j.attempts, j.last_error FROM notification_jobs j WHERE j.message_id = '$ID3' AND j.kind = 'reminder24' ORDER BY j.message_id;" 2>/dev/null | python3 "$ROOT/tests/reminder-settings-gate.py" check-global "$ID3"

@@ -56,5 +56,32 @@ elif phase == 'check':
         for f in fails: print(' -', f)
         sys.exit(1)
     print('REMINDER SETTINGS GATE PASS target=cancelled attempts=%s control=pending attempts=%s' % (target['attempts'], control['attempts']))
+elif phase == 'setup-global':
+    # Runs after the first cron pass. Re-enable reminder24 so the kind
+    # gate passes, create and send a fresh message (reminder24 due),
+    # then turn global tracking off before the next cron pass. Only the
+    # global gate can cancel this job.
+    now = time.time()
+    past25 = time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(now - 25 * 3600))
+    st, _, s = req('PUT', '/api/settings', {'reminder24Enabled': True})
+    assert st == 200 and s and s.get('settings', {}).get('reminder24Enabled') is True, (st, s)
+    st, _, m = req('POST', '/api/messages', {'subject': 'Settings gate global target', 'recipients': ['gate-global@example.com']})
+    assert st in (200, 201) and m and m.get('id'), (st, m)
+    st2, _, s = req('POST', '/api/messages/%s/sent' % m['id'], {'scheduledAt': past25})
+    assert st2 == 200 and s, (st2, s)
+    st, _, s = req('PUT', '/api/settings', {'globalTrackingEnabled': False})
+    assert st == 200 and s and s.get('settings', {}).get('globalTrackingEnabled') is False, (st, s)
+    print(json.dumps({'GTGT': {'id': m['id']}}))
+elif phase == 'check-global':
+    rows = json.loads(sys.stdin.read())[0]['results']
+    target = [r for r in rows if r['message_id'] == sys.argv[2] and r['kind'] == 'reminder24'][0]
+    fails = []
+    if target['status'] != 'cancelled': fails.append('global target reminder24 status=%s' % target['status'])
+    if target['attempts'] != 1: fails.append('global target attempts=%s' % target['attempts'])
+    if fails:
+        print('REMINDER GLOBAL GATE FAIL')
+        for f in fails: print(' -', f)
+        sys.exit(1)
+    print('REMINDER GLOBAL GATE PASS target=cancelled attempts=%s' % target['attempts'])
 else:
     raise SystemExit('bad phase')
