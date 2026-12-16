@@ -1339,6 +1339,13 @@ await acheck("makeElement applies tag, class, and text only when provided", () =
   assert.equal(zero.textContent, "0");
 });
 
+await acheck("statusCheckSvg renders the same glyphs directly as the wrappers", () => {
+  resetAll();
+  assertStatusSvg(sandbox.statusCheckSvg, "opened", "0 -960 960 960", "mv-check-green", DONE_ALL_D);
+  assertStatusSvg(sandbox.statusCheckSvg, "tracked", "0 0 24 24", "mv-check-muted", SINGLE_CHECK_D);
+  assertStatusSvg(sandbox.statusCheckSvg, "untracked", "0 0 24 24", null, QUESTION_D);
+});
+
 console.log("");
 console.log(passed + " passed, " + failed + " failed");
 if (failures.length) console.log(failures.join("\n"));
