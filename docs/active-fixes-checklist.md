@@ -20,7 +20,7 @@ Before editing, inspect current master and local changes. Preserve other work an
 
 ## 2. Tracking identity and lifecycle
 
-- [ ] Support empty subjects and Gmail's displayed `(no subject)` consistently. Do not match a message using subject alone.
+- [x] Support empty subjects and Gmail's displayed `(no subject)` consistently. Do not match a message using subject alone. Fixture verified for blank-subject rows; live Gmail check still pending (see audit log).
 - [ ] Prefer verified Gmail/message identity. Handle display names versus email addresses and repeated sends to the same recipient with identical or blank subjects. Ambiguous evidence must retain an unknown status.
 - [ ] Filter by folder and send/schedule eligibility before choosing a candidate. Check pagination beyond the first service page.
 - [ ] Verify ordinary Send, keyboard Send, scheduled send, reschedule, cancellation, Undo, retries, offline recovery, and two simultaneous drafts.
@@ -31,7 +31,7 @@ Before editing, inspect current master and local changes. Preserve other work an
 
 - [x] Confirmed tracked send without engagement displays a single gray check.
 - [x] A recorded eligible open or click displays both checks green. Pending and future scheduled tracked messages display a double gray check. Unknown/unmatched messages display a question mark. Never match on subject alone.
-- [ ] Pending or undone drafts never appear successfully sent or opened.
+- [x] Pending or undone drafts never appear successfully sent or opened. Fixture verified (pending rows show Tracked, never opened/clicked).
 - [ ] Verify event-driven transitions in an already-open Sent list and conversation, with matching counts and activity timeline.
 - [ ] Use the reverse-engineer-anything skill to inspect Mailsuite's shipped opened-message feature and runtime where available. Reuse existing package/evidence references from the parity plan. Retain observations, inferences, and coverage limits.
 - [ ] Add our service-backed checks to each appropriate message header in the opened conversation, including collapsed and expanded messages, replies, multiple sent messages, blank subjects, navigation, and rerenders.
@@ -52,7 +52,7 @@ Before editing, inspect current master and local changes. Preserve other work an
 - [ ] Trace pixel ingestion through eligible event persistence, queued alert, provider acceptance, retry/dedup and actual received notification.
 - [ ] Verify immediate desktop alerts and email notification for the first eligible open under existing product settings. Preserve the event-driven refresh path.
 - [ ] Verify unopened reminders at 24, 48 and 72 hours after actual send or scheduled send time, including DST boundaries, delayed jobs, retries and concurrent processing. Stop reminders after eligible engagement according to the intended policy.
-- [ ] Send notification email only to the verified owner of the sending account. Keep Cc and Bcc empty. Never reply-all to the original recipients.
+- [x] Send notification email only to the verified owner of the sending account. Keep Cc and Bcc empty. Never reply-all to the original recipients. Code and unit tests verified (`to` is only the configured alert address, no Cc/Bcc fields). Live delivery still pending.
 - [ ] Attach notifications to the original sent conversation using verified original RFC Message-ID, References/In-Reply-To, and compatible original subject. Gmail UI thread IDs are not RFC Message-IDs.
 - [ ] Avoid merging unrelated blank-subject notifications into one generic `Opened: (No subject)` thread. Verify actual thread placement in Gmail.
 - [ ] If the required original headers cannot be obtained with existing access, finish all independent work and identify the precise permission/API dependency. Do not fabricate threading by changing only the subject.
@@ -70,8 +70,8 @@ Before editing, inspect current master and local changes. Preserve other work an
 - [ ] Keep icon-only Read Receipts, Link Tracking and Schedule Send in Gmail's native action group immediately before More options.
 - [ ] Use the plain receipt icon in both states, web_traffic, and calendar. Selected background is a 28px pale-blue tile with 8px corners on 32px centers. Preserve borderless focus feedback and accessible names/tooltips.
 - [ ] Keep both tracking features on by default. Per-draft opt-outs affect that message. Preserve intentional global settings.
-- [ ] Keep outgoing messages free of watermark, advertising, logo or tracking footer.
-- [ ] Preserve extension directory/ID, serviceConfig, Worker address and saved API token. Updates must require no credential regeneration or resaving.
+- [x] Keep outgoing messages free of watermark, advertising, logo or tracking footer. No watermark or footer insertion exists in the extension or Worker code.
+- [x] Preserve extension directory/ID, serviceConfig, Worker address and saved API token. Updates must require no credential regeneration or resaving. Manifest is unchanged from the tracked baseline and the `serviceConfig` storage handling was not renamed or cleared.
 - [ ] Preserve the existing side panel, read-only vendor adapters, account isolation and functional data surfaces. Older inventory entries for labeled compose pills, switches and separate rows are historical reference.
 
 ## Completion evidence
@@ -92,3 +92,17 @@ Before editing, inspect current master and local changes. Preserve other work an
 - Timezone/locale sync and formatting are implemented and unit tested (EST/EDT, Europe/London BST, UTC fallback for missing or invalid zones). Live notification formatting depends on the next real notification.
 - Real Gmail headless verification is blocked: a copied Profile 2 (aryan.cs.app@gmail.com) in headless Chrome reached the Google sign-in page, and the autofill attempt was rejected with "This browser or app may not be secure" at /v3/signin/rejected. Screenshot: /private/tmp/mailview-real-gmail/signin-rejected.png. No password was read or typed by the agent, no bypass was attempted, and no mail was accessed or sent.
 - Remaining manual step for the visible browser: reload the Mail View unpacked extension at chrome://extensions, then refresh Gmail. Until that reload and a real Gmail check happen, real-account verification stays open and the goal stays active.
+
+## Goal audit, 2026-12-15
+
+Fresh reruns on master 5fa90f8: syntax checks pass for all extension and Worker files; Worker unit tests 26/26; headless Sent/Scheduled/thread fixture driver ALL PASS (21 checks, screenshots in /private/tmp/mailview-goal-audit-shots, fixture evidence only); local D1 integration 33/33 after resetting one leftover local time-zone setting from an earlier run (the first rerun showed 32/33 for that stale test state only, not a code defect).
+
+New regression test `tests/compose-link-edit.test.js` passes 7/7. It extracts the shipped `collectCurrentOriginalLinks` function and proves a link edited after preparation returns the edited URL, a removed link empties the current set, protected signature links are excluded, and duplicates collapse. Both outcomes feed the existing staleness check, which resets and reprepares the record. A full Gmail compose simulation of that edit path is still pending, so live Compose verification remains open.
+
+Evidence levels by area:
+
+- Implemented and locally or fixture verified: blank-subject matching with recipient/time gates, the four check states, badge node retention across rerenders, thread header badges, live open/click flips in an open list, Worker click redirects with query and fragment preserved, pre-send and scheduled engagement suppression, reminder due times at sent plus 24/48/72 hours, self-addressed pixel suppression, sender-only alert addressing, time-zone/locale formatting for EST, EDT and Europe/London with UTC fallback.
+- Implemented, live verification pending: real Gmail Sent and opened-thread rendering, Compose edited-link reprepare in real Gmail, actual recipient open/click delivery, desktop and email alert delivery for a real first open, reminder firing in production, notification local-time rendering in a received email.
+- Blocked on an external capability: true notification threading needs a verified RFC Message-ID for the original send. Gmail UI thread IDs are not RFC Message-IDs, and no Gmail API/OAuth capture is available. The Worker already uses the ID correctly when one is supplied.
+- Blocked on signed-in access: the headless copied-profile sign-in was rejected by Google with "This browser or app may not be secure" (screenshot /private/tmp/mailview-real-gmail/signin-rejected.png). No bypass was attempted and no password was read by the agent.
+- Manual step still required in the visible browser: reload the unpacked Mail View extension, then refresh Gmail. Until that reload and a real Gmail check happen, this goal stays active and unchecked live-verification items stay unchecked.
