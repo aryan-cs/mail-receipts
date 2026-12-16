@@ -56,6 +56,7 @@ const state = {
   serviceConfig: null,
   serviceRows: [],
   serviceGeneration: 0,
+  settingsGeneration: 0,
   serviceEventTimer: null,
   serviceFilter: 'all',
   serviceSearchText: '',
@@ -645,24 +646,30 @@ async function loadTrackingSettings() {
     setTrackingPrefsEnabled(false);
     return;
   }
+  const generation = ++state.settingsGeneration;
   try {
     const settings = await serviceRequest('SERVICE_GET_SETTINGS');
+    if (generation !== state.settingsGeneration) return;
     applySettings(settings);
     setTrackingPrefsEnabled(true);
     setPrefsMessage('');
   } catch (error) {
+    if (generation !== state.settingsGeneration) return;
     setTrackingPrefsEnabled(false);
     setPrefsMessage(error.message || 'Tracking preferences are unavailable.', 'error');
   }
 }
 
 async function updateSetting(key, value, toggle) {
+  const generation = ++state.settingsGeneration;
   setPrefsMessage('Saving…');
   try {
     const settings = await serviceRequest('SERVICE_UPDATE_SETTINGS', {settings: {[key]: value}});
+    if (generation !== state.settingsGeneration) return;
     applySettings(settings);
     setPrefsMessage('Saved.');
   } catch (error) {
+    if (generation !== state.settingsGeneration) return;
     if (toggle) toggle.checked = !value;
     setPrefsMessage(error.message || 'Could not save that preference.', 'error');
   }
