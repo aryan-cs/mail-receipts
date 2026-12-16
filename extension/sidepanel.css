@@ -30,6 +30,8 @@
   --mv-on-error-container: #410e0b;
   --mv-halo: rgba(26,115,232,.55);
   --mv-green: #137333;
+  --mv-green-hover: #0d652d;
+  --mv-on-mute-hover: #3c4043;
   --mv-r-pill: 999px;
   --mv-r-box: 28px;
   --mv-r-sm: 4px;
@@ -91,6 +93,8 @@
     --mv-on-error-container: #ffdad6;
     --mv-halo: rgba(168,199,250,.65);
     --mv-green: #81c995;
+    --mv-green-hover: #2b8a46;
+    --mv-on-mute-hover: #c9cbc9;
   }
 }
 
@@ -200,6 +204,9 @@ button:focus-visible, summary:focus-visible, a:focus-visible { outline: none; bo
 .status-mark svg { width: 22px; height: 22px; fill: currentColor; stroke: none; }
 .status-mark .mv-check-green, .service-status-mark .mv-check-green { fill: var(--mv-green); }
 .status-mark .mv-check-muted, .service-status-mark .mv-check-muted { fill: var(--mv-on-mute); }
+.status-mark svg path, .service-status-mark svg path { transition: fill 200ms cubic-bezier(.2,0,0,1); }
+.message-card:hover .status-mark .mv-check-green, .message-card:hover .service-status-mark .mv-check-green { fill: var(--mv-green-hover); }
+.message-card:hover .status-mark .mv-check-muted, .message-card:hover .service-status-mark .mv-check-muted { fill: var(--mv-on-mute-hover); }
 .message-card[data-status="opened"] .status-mark,
 .message-card[data-status="clicked"] .status-mark { color: var(--mv-on-primary); background: var(--mv-primary); }
 .message-card[data-status="tracked"] .status-mark { color: var(--mv-on-primary-container); background: var(--mv-primary-container); }

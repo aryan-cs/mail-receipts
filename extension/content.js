@@ -362,7 +362,7 @@
 
   // Own tracking service: Sent badges and detail timeline.
   const OWN_CACHE_MS = 30000;
-  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;--mv-green-hover:#188038;--mv-on-mute-hover:#80868b;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
+  const OWN_STYLES = `.mail-view-own-badge{position:relative;--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#137333;--mv-green-hover:#0d652d;--mv-green-dim:#5b9a68;--mv-on-mute-hover:#3c4043;--mv-on-mute-dim:#9aa0a6;--mv-muted-thread:#5f6368;font-family:inherit;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;min-width:32px;padding:0;margin-right:8px;border-radius:50%;border:none;background:transparent;color:var(--mv-on-mute);cursor:pointer;vertical-align:middle;transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-badge:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
 .mail-view-own-badge[data-state="opened"]{color:var(--mv-green)}
 .mail-view-own-badge[data-state="clicked"]{color:var(--mv-green)}
@@ -374,8 +374,17 @@
 .mail-view-own-cell .mail-view-own-badge .mail-view-own-check{width:18px!important;height:18px!important}
 .mail-view-own-cell .mail-view-own-badge[data-checks="single-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
+tr .mail-view-own-cell .mv-check-green{fill:var(--mv-green-dim)}
+tr .mail-view-own-cell .mv-check-muted{fill:var(--mv-on-mute-dim)}
+tr .mail-view-own-cell .mail-view-own-badge[data-checks="question"]{color:var(--mv-on-mute-dim)}
+tr .mail-view-own-cell .mail-view-own-badge[data-unread="true"] .mv-check-green{fill:var(--mv-green)}
+tr .mail-view-own-cell .mail-view-own-badge[data-unread="true"] .mv-check-muted{fill:var(--mv-on-mute)}
+tr .mail-view-own-cell .mail-view-own-badge[data-unread="true"][data-checks="question"]{color:var(--mv-on-mute)}
+.mail-view-own-badge.mail-view-own-thread-badge .mv-check-green{fill:var(--mv-green-hover)}
+.mail-view-own-badge.mail-view-own-thread-badge .mv-check-muted{fill:var(--mv-muted-thread)}
 tr:hover .mail-view-own-badge[data-state="opened"] .mv-check-green,tr:hover .mail-view-own-badge[data-state="clicked"] .mv-check-green{fill:var(--mv-green-hover)}
 tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .mail-view-own-badge[data-state="tracked"] .mv-check-muted{fill:var(--mv-on-mute-hover)}
+tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"]{color:var(--mv-on-mute-hover)}
 tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
 .mail-view-own-badge{transition:background-color 200ms cubic-bezier(.2,0,0,1),box-shadow 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
 .mail-view-own-check .mv-check-muted,.mail-view-own-check .mv-check-current,.mail-view-own-check .mv-check-green{transition:fill 200ms cubic-bezier(.2,0,0,1)}
@@ -409,7 +418,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 .mail-view-own-time{margin-left:8px;color:var(--mv-on-mute)}
 .mail-view-own-eventurl{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail-view-own-empty{color:var(--mv-on-dim);margin:0}
-@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#81c995;--mv-green-hover:#a6d8b8;--mv-on-mute-hover:#c9cbc9}}`;
+@media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#34a853;--mv-green-hover:#2b8a46;--mv-green-dim:#81c995;--mv-on-mute-hover:#c9cbc9;--mv-on-mute-dim:#80868b;--mv-muted-thread:#80868b}}`;
 
   let ownRows = [];
   let ownFetchedAt = 0;
@@ -472,8 +481,59 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   }
 
   function parseOwnRowDate(text, nowMs) {
-    const value = String(text || "").trim();
+    let value = String(text || "").trim();
     if (!value) return NaN;
+    // Gmail thread headers append a relative annotation such as
+    // "7:15 PM (34 minutes ago)". It is not part of the date and made
+    // Date.parse fail, which dropped the thread badge to untracked
+    // while the list row (full date in its title) still matched.
+    value = value.replace(/\s*\([^)]*\)\s*$/, "").trim();
+    if (!value) return NaN;
+    const timePattern = /^(\d{1,2})(?::(\d{2})(?::(\d{2}))?)?\s*([ap]\.?m\.?)?$/i;
+    const applyTime = (date, match) => {
+      let hours = Number(match[1]);
+      const minutes = Number(match[2] || 0);
+      const seconds = Number(match[3] || 0);
+      const meridiem = String(match[4] || "").toLowerCase().replace(/\./g, "");
+      if (meridiem === "pm" && hours < 12) hours += 12;
+      if (meridiem === "am" && hours === 12) hours = 0;
+      date.setHours(hours, minutes, seconds, 0);
+      return date;
+    };
+    const dayWord = value.match(/^(today|yesterday)\b[\s,]*(.*)$/i);
+    if (dayWord) {
+      const date = new Date(nowMs);
+      date.setHours(0, 0, 0, 0);
+      if (dayWord[1].toLowerCase() === "yesterday") date.setDate(date.getDate() - 1);
+      const rest = dayWord[2].trim().replace(/^at\s+/i, "");
+      const timeMatch = rest.match(timePattern);
+      if (timeMatch && /\d\s*(:|am|pm)/i.test(rest)) applyTime(date, timeMatch);
+      else if (rest) {
+        const parsed = Date.parse(rest);
+        if (Number.isFinite(parsed)) {
+          const parsedDate = new Date(parsed);
+          date.setHours(parsedDate.getHours(), parsedDate.getMinutes(), parsedDate.getSeconds(), 0);
+        }
+      }
+      return date.getTime();
+    }
+    const timeOnly = value.match(timePattern);
+    if (timeOnly && /\d\s*(:|am|pm)/i.test(value)) {
+      // Gmail shows a bare time only for today. Pick the neighbouring
+      // day whose instant is closest, mirroring the year handling below.
+      const today = new Date(nowMs);
+      today.setHours(0, 0, 0, 0);
+      let best = NaN;
+      let bestDelta = Infinity;
+      for (const offset of [-1, 0, 1]) {
+        const candidate = new Date(today);
+        candidate.setDate(candidate.getDate() + offset);
+        applyTime(candidate, timeOnly);
+        const delta = Math.abs(candidate.getTime() - nowMs);
+        if (delta < bestDelta) { bestDelta = delta; best = candidate.getTime(); }
+      }
+      return best;
+    }
     // Scheduled rows are labelled "Scheduled", and Date.parse invents a
     // January date for text like "Scheduled, 2026". Only real date text
     // (a month name or a numeric day/month) counts as a row date.
@@ -931,7 +991,14 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       const nowMs = Date.now();
       const descriptors = containers.map(container => {
         const timeEl = container.querySelector("span.g3");
-        const dateText = timeEl ? ((timeEl.getAttribute("title") || "").trim() || (timeEl.textContent || "")) : "";
+        // Prefer whichever of title or text actually parses. Real thread
+        // headers can carry a bare time plus a relative annotation in one
+        // and a full date in the other.
+        let dateText = "";
+        if (timeEl) {
+          const candidates = [(timeEl.getAttribute("title") || "").trim(), (timeEl.textContent || "").trim()];
+          dateText = candidates.find(candidate => Number.isFinite(parseOwnRowDate(candidate, nowMs))) || candidates.find(Boolean) || "";
+        }
         const recipientParts = [];
         const seenAttr = new Set();
         for (const el of container.querySelectorAll("[email]")) {
@@ -1010,6 +1077,23 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return updateOwnBadgeEl(badgeEl, badgeInfo, record, subject, signature, thread);
   }
 
+  // Gmail does not expose a clean unread flag on list rows. Unread rows
+  // carry bold subject text (and a yO class in some builds), so use both
+  // signals; anything else is treated as read.
+  function ownRowIsUnread(row) {
+    try {
+      if (!row || !row.classList) return false;
+      if (row.classList.contains("yO")) return true;
+      const subjectEl = row.querySelector(".bog, [data-subject]") || row;
+      const weight = getComputedStyle(subjectEl).fontWeight || "";
+      if (weight === "bold" || weight === "bolder") return true;
+      const numeric = parseInt(weight, 10);
+      return Number.isFinite(numeric) && numeric >= 600;
+    } catch (_) {
+      return false;
+    }
+  }
+
   async function renderOwnBadges(force) {
     const kind = ownPageKind();
     if (!kind) { stripOwnBadges(); return; }
@@ -1049,6 +1133,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       const placedByRecipient = !recipientCell || placedInline;
       const placedOk = placedByRecipient || Boolean(existingCell && existingCell.parentNode === row);
       if (!force && placedOk && existingCell && existing && existing.dataset.mailViewSignature === signature) {
+        existing.dataset.unread = ownRowIsUnread(row) ? "true" : "false";
         if (recipientCell && existingCell.parentElement === recipientCell) alignBadgeCell(existingCell, existing, recipientCell, row);
         continue;
       }
@@ -1103,6 +1188,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
       else if (needsInsert && dateCell && dateCell.parentNode === row) row.insertBefore(ownCell, dateCell);
       else if (needsInsert && dateCell && dateCell.parentNode) dateCell.parentNode.insertBefore(ownCell, dateCell);
       else if (needsInsert) row.appendChild(ownCell);
+      badgeEl.dataset.unread = ownRowIsUnread(row) ? "true" : "false";
       alignBadgeCell(ownCell, badgeEl, recipientCell, row);
     }
     renderOwnThreadBadges(kind);

@@ -131,12 +131,22 @@ async function newPage(browser, scheme) {
       await page.waitForTimeout(350);
       const hoverGreenFill = await fillAt(0);
       const hoverGreenChecks = (await badges(page))[0].checks;
-      check('hover lightens double green instead of swapping glyph', hoverGreenChecks === 'double-green' && hoverGreenFill === 'rgb(24, 128, 56)', hoverGreenChecks + ' fill=' + hoverGreenFill);
+      check('hover deepens double green instead of swapping glyph', hoverGreenChecks === 'double-green' && hoverGreenFill === 'rgb(13, 101, 45)', hoverGreenChecks + ' fill=' + hoverGreenFill);
       try { await page.locator('tr.zA').nth(4).locator('.yW').hover({timeout: 5000}); } catch (_) {}
       await page.waitForTimeout(350);
       const hoverMutedFill = await fillAt(4);
       const hoverMutedChecks = (await badges(page))[4].checks;
-      check('hover lightens double gray instead of swapping glyph', hoverMutedChecks === 'double-gray' && hoverMutedFill === 'rgb(128, 134, 139)', hoverMutedChecks + ' fill=' + hoverMutedFill);
+      check('hover deepens double gray instead of swapping glyph', hoverMutedChecks === 'double-gray' && hoverMutedFill === 'rgb(60, 64, 67)', hoverMutedChecks + ' fill=' + hoverMutedFill);
+      await page.evaluate(() => {
+        const row = document.querySelectorAll('tr.zA')[3];
+        const subject = row.querySelector('.bog');
+        if (subject) subject.style.fontWeight = '400';
+        window.dispatchEvent(new Event('resize'));
+      });
+      await page.waitForTimeout(900);
+      const readMutedFill = await fillAt(3);
+      const unreadMutedFill = await fillAt(10);
+      check('read row rests dimmed, unread row rests vivid', readMutedFill === 'rgb(154, 160, 166)' && unreadMutedFill === 'rgb(95, 99, 104)', 'row3=' + readMutedFill + ' row10=' + unreadMutedFill);
       await page.evaluate(() => {
         for (const idx of [12, 8, 2]) {
           const row = document.querySelectorAll('tr.zA')[idx];
@@ -232,6 +242,31 @@ async function newPage(browser, scheme) {
       await page.screenshot({path: path.join(OUT, 'thread-dark.png'), fullPage: true});
       const got = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks).join(','));
       check('dark thread checks sequence', got === 'single-gray,double-green,question', got);
+      await ctx.close();
+    }
+    {
+      const {ctx, page} = await newPage(browser, 'light');
+      page.on('pageerror', e => errors.push('thread-bare-time: ' + e.message));
+      await page.goto('file://' + path.join(DIR, 'gmail-thread-status.html') + '#sent/QgrcFixture123');
+      await page.evaluate(() => {
+        const stamp = document.querySelector('span.g3');
+        if (stamp) {
+          stamp.removeAttribute('title');
+          stamp.textContent = '7:15 PM (34 minutes ago)';
+        }
+      });
+      await page.addScriptTag({path: CONTENT});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
+      await page.waitForTimeout(500);
+      const bareThread = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => ({state: b.dataset.state, checks: b.dataset.checks})));
+      check('thread bare-time date still matches blank-subject record', bareThread[0].checks === 'single-gray' && bareThread[0].state === 'unopened', JSON.stringify(bareThread));
+      const threadGreenFill = await page.evaluate(() => {
+        const b = document.querySelectorAll('.mail-view-own-thread-badge')[1];
+        const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
+        return pth ? getComputedStyle(pth).fill : '';
+      });
+      check('opened thread double green is vivid', bareThread[1].checks === 'double-green' && threadGreenFill === 'rgb(13, 101, 45)', JSON.stringify(bareThread[1]) + ' fill=' + threadGreenFill);
+      await page.screenshot({path: path.join(OUT, 'thread-bare-time-light.png'), fullPage: true});
       await ctx.close();
     }
     {
