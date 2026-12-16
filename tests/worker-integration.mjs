@@ -234,6 +234,20 @@ async function main() {
   d = await waitFor('control open 1', async () => { const x = await detail(otherMsg.id); return Number(x.openCount) === 1 ? x : null; });
   check('other recipient pixel counted', !!d && Number(d.openCount) === 1, d && d.openCount);
 
+  // Sender's own Gmail view carries a mail.google.com Referer and must not
+  // count as a recipient open, while a referer-free fetch of the same
+  // pixel does count. This is separate from self-addressed suppression.
+  r = await api('/api/messages', { method: 'POST', body: { subject: 'Referer test', recipients: ['referer@example.com'] } });
+  const refMsg = r.json;
+  await api('/api/messages/' + refMsg.id + '/sent', { method: 'POST', body: {} });
+  pix = await fetch(BASE + '/p/' + refMsg.id + '.gif', { headers: { 'user-agent': 'test-agent', referer: 'https://mail.google.com/mail/u/0/#sent' } });
+  await sleep(800);
+  d = await detail(refMsg.id);
+  check('gmail-referer pixel suppressed', Number(d.openCount) === 0, d.openCount);
+  pix = await fetch(BASE + '/p/' + refMsg.id + '.gif', { headers: { 'user-agent': 'test-agent' } });
+  d = await waitFor('referer control open 1', async () => { const x = await detail(refMsg.id); return Number(x.openCount) === 1 ? x : null; });
+  check('referer-free pixel counted after suppression', !!d && Number(d.openCount) === 1, d && d.openCount);
+
   // Pagination beyond the first page (background follows these pages)
   const p1 = await api('/api/messages?limit=2&offset=0');
   check('list page1 limit2 hasMore', !!(p1.json && p1.json.rows.length === 2 && p1.json.hasMore === true && p1.json.limit === 2 && p1.json.offset === 0), JSON.stringify(p1.json && {n: p1.json.rows.length, hasMore: p1.json.hasMore, limit: p1.json.limit, offset: p1.json.offset}));
