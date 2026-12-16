@@ -54,6 +54,7 @@ const harness = 'var sentQueue = Promise.resolve();\n' +
   extract(src, 'async function setSentAlarm(hasPending) {') +
   extract(src, 'function publishSentConfirmation(id, sentAt, rfcMessageId) {') +
   extract(src, 'async function flushSentMarks() {');
+vm.runInContext(extract(src, 'async function queueSentMark(message) {'), sandbox);
 vm.runInContext(harness, sandbox);
 
 const MARK_URL = 'https://tracker.example.dev';
@@ -98,6 +99,27 @@ function marksLeft() { return store.pendingSentMarks || {}; }
   sandbox.__handler = async (url, options, config) => { seen2.push(config); return { id: 'msg-1', sentAt: '2026-12-15T18:05:00.000Z' }; };
   await sandbox.flushSentMarks();
   check('different current URL uses stored snapshot', seen2[0] && seen2[0].apiToken === 'snapshot-token', JSON.stringify(seen2[0]));
+
+  // Queue sanitization: the stored mark is capped to Worker limits and
+  // carries only valid optional fields before any flush attempt.
+  store.pendingSentMarks = {};
+  sandbox.__currentConfig = { serviceUrl: MARK_URL, apiToken: 'tok' };
+  const bodies = [];
+  sandbox.__handler = async (url, options) => { bodies.push(options.body); const e = new Error('offline'); e.status = 503; throw e; };
+  const longRecipients = ['ok@example.com', 42, null, 'x'.repeat(400), ...Array.from({ length: 105 }, (_, i) => 'r' + i + '@example.com')];
+  const queued = await sandbox.queueSentMark({ id: 'msg-2', subject: 's'.repeat(1200), recipients: longRecipients, scheduledAt: 'not-a-date', rfcMessageId: '  <a@example.com>  ' });
+  const storedMark = marksLeft()[MARK_URL + '\nmsg-2'];
+  check('queued mark returned while flush is transient', !!queued && queued.queued === true && queued.sentAt === null, JSON.stringify(queued));
+  check('queue sanitizes subject to 998', !!storedMark && storedMark.subject.length === 998, storedMark && storedMark.subject.length);
+  check('queue filters and caps recipients', !!storedMark && storedMark.recipients.length === 100 && storedMark.recipients[0] === 'ok@example.com' && storedMark.recipients[1].length === 320 && storedMark.recipients.every(v => typeof v === 'string'), storedMark && storedMark.recipients.length + '/' + (storedMark.recipients[1] || '').length);
+  check('queue drops invalid scheduledAt and trims rfc id', !!storedMark && !('scheduledAt' in storedMark) && storedMark.rfcMessageId === '<a@example.com>', storedMark && storedMark.rfcMessageId);
+  store.pendingSentMarks = {};
+  bodies.length = 0;
+  sandbox.__handler = async (url, options) => { bodies.push(options.body); return { id: 'msg-3', sentAt: '2026-12-20T15:00:00.000Z' }; };
+  const sent = await sandbox.queueSentMark({ id: 'msg-3', subject: 'Later', recipients: ['later@example.com'], scheduledAt: '2026-12-20T15:00:00Z' });
+  const sentBody = JSON.parse(bodies[0] || '{}');
+  check('queue normalizes valid scheduledAt into flush body', sentBody.scheduledAt === '2026-12-20T15:00:00.000Z', bodies[0]);
+  check('queued send returns confirmed sentAt', !!sent && sent.sentAt === '2026-12-20T15:00:00.000Z', JSON.stringify(sent));
 
   console.log('PENDING SENT FLUSH RESULT pass=' + pass + ' fail=' + fail);
   process.exit(fail ? 1 : 0);
