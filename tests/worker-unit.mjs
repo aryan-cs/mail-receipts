@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, getCalendar } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -79,5 +79,18 @@ check('blank reminder no fabricated headers', !('headers' in remBlank), JSON.str
 const clickBlankThreaded = emailFor({ kind: 'click', subject: '', recipients: '["sam@example.com"]', clicked_at: '2026-01-15T15:04:00.000Z', click_url: 'https://example.com/x', rfc_message_id: '<orig@mail.example.com>', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('blank click threaded subject', clickBlankThreaded.subject === 'Re: (No subject)', clickBlankThreaded.subject);
 check('blank click threaded headers', clickBlankThreaded.headers && clickBlankThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(clickBlankThreaded.headers));
+
+// Best Time bucketing: with an IANA zone, historical opens bucket by the
+// zone rules at that instant (EST in January, EDT in July). The legacy
+// fixed-offset path keeps the old behavior when no zone is supplied.
+const calEnv = (opens, msgs) => ({ DB: { prepare(sql) { return { all: async () => ({ results: sql.includes('open_events') ? opens : msgs }) }; } } });
+const janCal = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.000Z' }], []), 0, '2026-01-05', 'America/New_York');
+check('calendar zone buckets winter open at 9am EST', janCal.bestCombos[0] && janCal.bestCombos[0].hour === 9 && janCal.bestCombos[0].weekday === 1, JSON.stringify(janCal.bestCombos[0]));
+check('calendar echoes resolved zone', janCal.timeZone === 'America/New_York', janCal.timeZone);
+const janLegacy = await getCalendar(calEnv([{ opened_at: '2026-01-05T14:30:00.000Z' }], []), 0, '2026-01-05', null);
+check('calendar legacy offset buckets winter open at 14 UTC', janLegacy.bestCombos[0] && janLegacy.bestCombos[0].hour === 14 && janLegacy.timeZone === null, JSON.stringify(janLegacy.bestCombos[0]));
+const julCal = await getCalendar(calEnv([{ opened_at: '2026-07-06T14:30:00.000Z' }], []), 0, '2026-07-06', 'America/New_York');
+check('calendar zone buckets summer open at 10am EDT', julCal.bestCombos[0] && julCal.bestCombos[0].hour === 10 && julCal.bestCombos[0].weekday === 1, JSON.stringify(julCal.bestCombos[0]));
+
 console.log('UNIT RESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);

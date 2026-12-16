@@ -271,7 +271,7 @@ function bestTimeHourLabel(hour) {
   return `${h}:00 ${suffix}`;
 }
 
-async function getBestTime(env, offsetMinutes) {
+async function getBestTime(env, offsetMinutes, timeZone = null) {
   const offset = Number.isFinite(offsetMinutes) ? Math.max(-720, Math.min(840, Math.trunc(offsetMinutes))) : 0;
   let openedRows = [];
   try {
@@ -286,9 +286,9 @@ async function getBestTime(env, offsetMinutes) {
   for (const row of openedRows) {
     const ms = Date.parse(row.opened_at || '');
     if (!Number.isFinite(ms)) continue;
-    const local = new Date(ms + offset * 60_000);
-    const weekday = local.getUTCDay();
-    const hour = local.getUTCHours();
+    const local = analyticsLocalParts(ms, offset, timeZone);
+    const weekday = local.weekday;
+    const hour = local.hour;
     byWeekdayCount[weekday] += 1;
     byHourCount[hour] += 1;
     matrix[weekday][hour] += 1;
@@ -351,6 +351,7 @@ async function getBestTime(env, offsetMinutes) {
     source: useHistory && suggestions.length && suggestions[0].source === 'history' ? 'history' : 'fallback',
     sampleSize,
     utcOffsetMinutes: offset,
+    timeZone: timeZone || null,
     suggestions,
     byWeekday: byWeekdayCount.map((count, weekday) => ({ weekday, count })),
     byHour: byHourCount.map((count, hour) => ({ hour, count }))
@@ -358,7 +359,7 @@ async function getBestTime(env, offsetMinutes) {
 }
 
 
-function analyzeOpens(openedRows, offsetMinutes) {
+function analyzeOpens(openedRows, offsetMinutes, timeZone = null) {
   const offset = Number.isFinite(offsetMinutes) ? Math.max(-720, Math.min(840, Math.trunc(offsetMinutes))) : 0;
   const byWeekdayCount = [0,0,0,0,0,0,0];
   const byHourCount = new Array(24).fill(0);
@@ -367,8 +368,8 @@ function analyzeOpens(openedRows, offsetMinutes) {
   for (const row of openedRows) {
     const ms = Date.parse(row.opened_at||'');
     if(!Number.isFinite(ms)) continue;
-    const local = new Date(ms+offset*60000);
-    const wd=local.getUTCDay(), hr=local.getUTCHours();
+    const local = analyticsLocalParts(ms, offset, timeZone);
+    const wd=local.weekday, hr=local.hour;
     byWeekdayCount[wd]++; byHourCount[hr]++; matrix[wd][hr]++; sampleSize++;
   }
   const combos=[];
@@ -381,6 +382,29 @@ function localParts(ms, offset){
   const d=new Date(ms+offset*60000);
   return {year:d.getUTCFullYear(), month:d.getUTCMonth()+1, day:d.getUTCDate(), weekday:d.getUTCDay(), hour:d.getUTCHours(), minute:d.getUTCMinutes(), dateStr: bestTimeDateString(d.getUTCFullYear(), d.getUTCMonth()+1, d.getUTCDate())};
 }
+// Bucketing historical opens with one fixed offset puts events from the
+// other daylight saving period an hour off. When an IANA zone is known,
+// bucket each instant in that zone instead; the offset path remains the
+// fallback for callers that only supply utcOffsetMinutes.
+function zonedLocalParts(ms, timeZone){
+  const parts = new Intl.DateTimeFormat('en-US', { timeZone, weekday: 'short', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).formatToParts(new Date(ms));
+  const values = {};
+  for (const part of parts) values[part.type] = part.value;
+  const weekdayMap = { Sun: 0, Mon: 1, Tue: 2, Wed: 3, Thu: 4, Fri: 5, Sat: 6 };
+  const year = Number(values.year), month = Number(values.month), day = Number(values.day);
+  return { year, month, day, weekday: weekdayMap[values.weekday] ?? 0, hour: Number(values.hour) % 24, minute: Number(values.minute) || 0, dateStr: bestTimeDateString(year, month, day) };
+}
+function analyticsLocalParts(ms, offset, timeZone){
+  return timeZone ? zonedLocalParts(ms, timeZone) : localParts(ms, offset);
+}
+async function resolveAnalyticsTimeZone(env, tzParam){
+  if (typeof tzParam === 'string' && isValidTimeZoneName(tzParam.trim())) return tzParam.trim();
+  try {
+    const settings = await getSettings(env);
+    if (settings && isValidTimeZoneName(settings.timezone)) return settings.timezone;
+  } catch { /* fall through to the legacy offset path */ }
+  return null;
+}
 function mondayOf(dateStr){
   const d=new Date(dateStr+'T12:00:00Z');
   if(!Number.isFinite(d.getTime())) return null;
@@ -388,14 +412,14 @@ function mondayOf(dateStr){
   d.setUTCDate(d.getUTCDate()-shift);
   return bestTimeDateString(d.getUTCFullYear(), d.getUTCMonth()+1, d.getUTCDate());
 }
-async function getCalendar(env, offsetMinutes, dateStr){
+async function getCalendar(env, offsetMinutes, dateStr, timeZone = null){
   const offset = Number.isFinite(offsetMinutes)?Math.max(-720,Math.min(840,Math.trunc(offsetMinutes))):0;
   const nowLocal = localParts(Date.now(), offset);
   const wanted = (typeof dateStr==='string' && /^\d{4}-\d{2}-\d{2}$/.test(dateStr) && mondayOf(dateStr)) ? mondayOf(dateStr) : mondayOf(nowLocal.dateStr);
   let openedRows=[], msgRows=[];
   try{ openedRows=(await env.DB.prepare('SELECT opened_at FROM open_events ORDER BY opened_at DESC LIMIT 5000').all()).results||[]; }catch{ openedRows=[]; }
   try{ msgRows=(await env.DB.prepare('SELECT sent_at FROM messages WHERE sent_at IS NOT NULL').all()).results||[]; }catch{ msgRows=[]; }
-  const a=analyzeOpens(openedRows, offset);
+  const a=analyzeOpens(openedRows, offset, timeZone);
   const days=[];
   for(let i=0;i<7;i++){
     const base=new Date(wanted+'T12:00:00Z'); base.setUTCDate(base.getUTCDate()+i);
@@ -407,12 +431,12 @@ async function getCalendar(env, offsetMinutes, dateStr){
   const nowMs=Date.now();
   for(const r of msgRows){
     const ms=Date.parse(r.sent_at||''); if(!Number.isFinite(ms)) continue;
-    const p=localParts(ms,offset); const day=byDate.get(p.dateStr); if(!day) continue;
+    const p=analyticsLocalParts(ms, offset, timeZone); const day=byDate.get(p.dateStr); if(!day) continue;
     if(ms<=nowMs){ day.sentCount++; day.sentByHour[p.hour]++; } else { day.scheduledCount++; day.scheduledByHour[p.hour]++; }
   }
   for(const r of openedRows){
     const ms=Date.parse(r.opened_at||''); if(!Number.isFinite(ms)) continue;
-    const p=localParts(ms,offset); const day=byDate.get(p.dateStr); if(!day) continue;
+    const p=analyticsLocalParts(ms, offset, timeZone); const day=byDate.get(p.dateStr); if(!day) continue;
     day.openCount++; day.opensByHour[p.hour]++;
   }
   // Suggestions: prefer history combos, else fallback weekday 9am slots.
@@ -447,7 +471,7 @@ async function getCalendar(env, offsetMinutes, dateStr){
       }
     }
   }
-  return {source:a.useHistory?'history':'fallback', sampleSize:a.sampleSize, utcOffsetMinutes:offset,
+  return {source:a.useHistory?'history':'fallback', sampleSize:a.sampleSize, utcOffsetMinutes:offset, timeZone: timeZone || null,
     weekStart:wanted, days, bestCombos:a.combos.slice(0,10), suggestions,
     byWeekday:a.byWeekdayCount.map((count,weekday)=>({weekday,count})), byHour:a.byHourCount.map((count,hour)=>({hour,count}))};
 }
@@ -922,11 +946,13 @@ export default {
     }
     if (request.method === 'GET' && url.pathname === '/api/analytics/best-time-calendar') {
       const rawOffset = Number(url.searchParams.get('utcOffsetMinutes'));
-      return json(await getCalendar(env, Number.isFinite(rawOffset) ? rawOffset : 0, url.searchParams.get('date') || ''));
+      const timeZone = await resolveAnalyticsTimeZone(env, url.searchParams.get('tz') || '');
+      return json(await getCalendar(env, Number.isFinite(rawOffset) ? rawOffset : 0, url.searchParams.get('date') || '', timeZone));
     }
     if (request.method === 'GET' && url.pathname === '/api/analytics/best-time') {
       const rawOffset = Number(url.searchParams.get('utcOffsetMinutes'));
-      return json(await getBestTime(env, Number.isFinite(rawOffset) ? rawOffset : 0));
+      const timeZone = await resolveAnalyticsTimeZone(env, url.searchParams.get('tz') || '');
+      return json(await getBestTime(env, Number.isFinite(rawOffset) ? rawOffset : 0, timeZone));
     }
     if (url.pathname === '/api/settings' && request.method === 'GET') {
       return json({ settings: await getSettings(env) });

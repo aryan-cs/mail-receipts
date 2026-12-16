@@ -252,6 +252,8 @@ async function main() {
   check('calendar suggestion sources labeled', r.json.suggestions.every(sg => sg.source === 'history' || sg.source === 'fallback'), JSON.stringify(r.json.suggestions));
   r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-01-05');
   check('calendar past week 200 with 7 days', r.status === 200 && r.json.days.length === 7 && r.json.weekStart === '2026-01-05', r.json.weekStart);
+  r = await api('/api/analytics/best-time-calendar?utcOffsetMinutes=0&date=2026-01-05&tz=America%2FNew_York');
+  check('calendar tz param resolves zone', r.status === 200 && r.json.timeZone === 'America/New_York', r.json && r.json.timeZone);
   r = await api('/api/analytics/best-time?utcOffsetMinutes=0');
   check('best-time suggestions future and labeled', r.status === 200 && r.json.suggestions.length === 3 &&
     r.json.suggestions.every(sg => (sg.source === 'history' || sg.source === 'fallback') && slotMs(sg) > Date.now()), JSON.stringify(r.json.suggestions));

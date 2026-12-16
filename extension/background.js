@@ -340,6 +340,16 @@ function isValidLocaleTag(value) {
   if (!/^[A-Za-z]{2,3}(-[A-Za-z0-9]{2,8})*$/.test(value)) return false;
   try { Intl.DateTimeFormat(value); return true; } catch (_) { return false; }
 }
+// Query suffix carrying the browser IANA zone so the Worker buckets
+// historical opens with per-event daylight saving rules instead of one
+// fixed offset for the whole year.
+function analyticsZoneParam() {
+  try {
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return typeof zone === "string" && isValidTimeZoneName(zone) ? `&tz=${encodeURIComponent(zone)}` : "";
+  } catch (_) { return ""; }
+}
+
 function detectedLocaleSettings(explicit = null) {
   let locale = "";
   let timezone = "";
@@ -634,7 +644,8 @@ async function handleServiceMessage(message) {
     case "SERVICE_BEST_TIME": {
       const rawOffset = Number(message.utcOffsetMinutes);
       const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
-      const payload = await serviceRequest(`/api/analytics/best-time?utcOffsetMinutes=${offset}`, { method: "GET" });
+      const tzParam = analyticsZoneParam();
+      const payload = await serviceRequest(`/api/analytics/best-time?utcOffsetMinutes=${offset}${tzParam}`, { method: "GET" });
       return {
         source: payload.source === "history" ? "history" : "fallback",
         sampleSize: Number.isFinite(Number(payload.sampleSize)) ? Number(payload.sampleSize) : 0,
@@ -656,7 +667,8 @@ async function handleServiceMessage(message) {
       const rawOffset = Number(message.utcOffsetMinutes);
       const offset = Number.isFinite(rawOffset) ? Math.max(-720, Math.min(840, Math.trunc(rawOffset))) : 0;
       const dateParam = typeof message.date === "string" && /^\d{4}-\d{2}-\d{2}$/.test(message.date) ? message.date : "";
-      const payload = await serviceRequest(`/api/analytics/best-time-calendar?utcOffsetMinutes=${offset}${dateParam ? `&date=${encodeURIComponent(dateParam)}` : ""}`, { method: "GET" });
+      const tzParam = analyticsZoneParam();
+      const payload = await serviceRequest(`/api/analytics/best-time-calendar?utcOffsetMinutes=${offset}${tzParam}${dateParam ? `&date=${encodeURIComponent(dateParam)}` : ""}`, { method: "GET" });
       const numArr = (v) => Array.isArray(v) ? Array.from({length:24},(_,i)=>{const n=Number(v[i]); return Number.isFinite(n)&&n>0?Math.min(9999,Math.trunc(n)):0;}) : new Array(24).fill(0);
       const days = Array.isArray(payload.days) ? payload.days.filter(d=>d&&typeof d.date==="string").slice(0,7).map(d=>({
         date:d.date, weekday:Number.isFinite(Number(d.weekday))?Number(d.weekday):null,
