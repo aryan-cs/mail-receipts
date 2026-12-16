@@ -322,6 +322,63 @@ await acheck("get settings: missing settings returns empty object", async () => 
   assert.equal(Object.keys(result).length, 0);
 });
 
+await acheck("sync locale: null sync result falls back to detected locale settings", async () => {
+  let fallbackCalls = 0;
+  let seenArgs = null;
+  listSandbox.syncLocaleSettings = async (force, explicit) => {
+    seenArgs = { force, explicit };
+    return null;
+  };
+  listSandbox.detectedLocaleSettings = (explicit) => {
+    fallbackCalls += 1;
+    return { locale: explicit.locale, timezone: explicit.timezone };
+  };
+  const message = { type: "SERVICE_SYNC_LOCALE", locale: "en-US", timezone: "America/New_York" };
+  const result = await listSandbox.handleServiceMessage(message);
+  assert.equal(seenArgs.force, true);
+  assert.equal(seenArgs.explicit, message);
+  assert.equal(fallbackCalls, 1);
+  assert.equal(result.locale, "en-US");
+  assert.equal(result.timezone, "America/New_York");
+});
+
+await acheck("sync locale: detected sync result is returned without fallback", async () => {
+  let fallbackCalls = 0;
+  listSandbox.syncLocaleSettings = async () => ({ locale: "de-DE", timezone: "Europe/Berlin" });
+  listSandbox.detectedLocaleSettings = () => {
+    fallbackCalls += 1;
+    return { locale: "fr-FR", timezone: "Europe/Paris" };
+  };
+  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_SYNC_LOCALE" });
+  assert.equal(fallbackCalls, 0);
+  assert.equal(result.locale, "de-DE");
+  assert.equal(result.timezone, "Europe/Berlin");
+});
+
+await acheck("get config: delegates to safeConfigStatus and returns its result", async () => {
+  let calls = 0;
+  listSandbox.safeConfigStatus = async () => {
+    calls += 1;
+    return { configured: true, serviceUrl: "https://example.test" };
+  };
+  const result = await listSandbox.handleServiceMessage({ type: "SERVICE_GET_CONFIG" });
+  assert.equal(calls, 1);
+  assert.equal(result.configured, true);
+  assert.equal(result.serviceUrl, "https://example.test");
+});
+
+await acheck("configure: delegates to configureService with the same message", async () => {
+  let seen = null;
+  listSandbox.configureService = async (message) => {
+    seen = message;
+    return { configured: true };
+  };
+  const message = { type: "SERVICE_CONFIGURE", serviceUrl: "https://example.test", token: "tok" };
+  const result = await listSandbox.handleServiceMessage(message);
+  assert.equal(seen, message);
+  assert.equal(result.configured, true);
+});
+
 await acheck("detail and links: missing id throws without any request", async () => {
   let calls = 0;
   listSandbox.serviceRequest = async () => {
@@ -331,6 +388,31 @@ await acheck("detail and links: missing id throws without any request", async ()
   await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_DETAIL" }), /Missing tracking record id/);
   await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_LINKS", id: "" }), /Missing tracking record id/);
   assert.equal(calls, 0);
+});
+
+await acheck("sent: missing or invalid id throws without queueing", async () => {
+  let calls = 0;
+  listSandbox.queueSentMark = async () => {
+    calls += 1;
+    return {};
+  };
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_SENT" }), /Missing tracking record id/);
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_SENT", id: "" }), /Missing tracking record id/);
+  await assert.rejects(() => listSandbox.handleServiceMessage({ type: "SERVICE_SENT", id: 42 }), /Missing tracking record id/);
+  assert.equal(calls, 0);
+});
+
+await acheck("sent: valid id delegates to queueSentMark and returns its result", async () => {
+  let seen = null;
+  listSandbox.queueSentMark = async (message) => {
+    seen = message;
+    return { queued: true, id: message.id };
+  };
+  const message = { type: "SERVICE_SENT", id: "rec-123" };
+  const result = await listSandbox.handleServiceMessage(message);
+  assert.equal(seen, message);
+  assert.equal(result.queued, true);
+  assert.equal(result.id, "rec-123");
 });
 
 await acheck("best time: clamps offset, sanitizes suggestions, caps at five", async () => {
