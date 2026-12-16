@@ -140,11 +140,11 @@
     return pendingRfcCaptures.find(item => item && !item.resolved && !item.cancelled) || null;
   }
 
-  async function fetchRfcMessageIdFromPermMsgId(permMsgId) {
+  async function fetchRfcMessageIdFromPermMsgId(permMsgId, forcedIk) {
     try {
       if (!permMsgId) return null;
       const current = new URL(window.location.href);
-      const ik = gmailIkValue();
+      const ik = forcedIk || gmailIkValue();
       if (ik) current.searchParams.set('ik', ik);
       current.searchParams.set('view', 'om');
       current.searchParams.set('permmsgid', permMsgId);
@@ -163,7 +163,7 @@
       let rfcMessageId = extractRfcMessageId(payload && payload.text) || (payload && payload.rfcMessageId) || null;
       if (!rfcMessageId) {
         const permMsgId = extractPermMsgId(payload && payload.text) || (payload && payload.permMsgId) || null;
-        if (permMsgId) rfcMessageId = await fetchRfcMessageIdFromPermMsgId(permMsgId);
+        if (permMsgId) rfcMessageId = await fetchRfcMessageIdFromPermMsgId(permMsgId, payload && payload.ik);
       }
       if (!rfcMessageId) return;
       pending.resolved = true;
@@ -193,11 +193,25 @@
         const until = el ? Number(el.getAttribute('data-mail-view-expect-send-meta-until') || 0) : 0;
         return Number.isFinite(until) && until > Date.now();
       };
+      let lastIk = null;
+      const extractIkFromUrl = (raw) => {
+        const value = String(raw || '');
+        const direct = value.match(/[?&]ik=([a-z0-9]+)/i);
+        if (direct) return direct[1];
+        const token = value.match(/[?&]token=([^&#]+)/i);
+        if (!token) return null;
+        let decoded = token[1];
+        try { decoded = decodeURIComponent(decoded); } catch (_) {}
+        const match = decoded.match(/^\[\"cftp\",\"([a-z0-9]+)\"/i);
+        return match ? match[1] : null;
+      };
       const emit = (text, extra) => {
         if (!shouldWatch()) return;
         const body = String(text || '');
+        const ik = (extra && extra.ik) || extractIkFromUrl(extra && extra.url) || extractIkFromUrl(body) || lastIk || null;
+        if (ik) lastIk = ik;
         if (!/msg-[af]:|message-id|rfc822msgid/i.test(body)) return;
-        window.postMessage({ type: POST_TYPE, text: body.slice(0, 200000), ...(extra || {}) }, '*');
+        window.postMessage({ type: POST_TYPE, text: body.slice(0, 200000), ...(ik ? { ik } : {}), ...(extra || {}) }, '*');
       };
       const wrapFetch = async (orig, input, init) => {
         const response = await orig(input, init);
