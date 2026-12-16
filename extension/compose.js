@@ -123,7 +123,7 @@
       ".mail-view-state-bar[data-state='error']{background:var(--mv-error-container)}",
       ".mail-view-state-left{display:flex;align-items:center;gap:12px;min-width:0}",
       ".mail-view-state-icon{width:32px;height:32px;border-radius:50%;background:#ffffff;color:#3c4043;display:flex;align-items:center;justify-content:center;flex-shrink:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}",
-      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:#ffffff;color:#137333}",
+      ".mail-view-state-bar[data-state='enabled'] .mail-view-state-icon{background:#ffffff;color:#28d166}",
       ".mail-view-state-bar[data-state='error'] .mail-view-state-icon{background:var(--mv-error);color:var(--mv-on-error)}",
       ".mail-view-state-icon .mv-spin svg{animation:mail-view-spin 1s linear infinite}",
       "@keyframes mail-view-spin{to{transform:rotate(360deg)}}",
