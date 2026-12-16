@@ -215,6 +215,43 @@ async function launch() {
     check('failed settings save reverts the toggle and shows the error', reverted);
     await page.evaluate(() => { window.__settingsError = null; });
 
+    // Search box and filter buttons are wired to the service list: typing
+    // narrows by subject, the unopened filter keeps only tracked rows, and
+    // returning to All restores every row with aria-pressed moved.
+    await page.evaluate(() => {
+      window.__rows = [
+        { id: 'alpha', subject: 'Alpha report', recipients: ['lee@example.com'], createdAt: '2026-12-15T13:00:00Z', sentAt: '2026-12-15T13:01:00Z', firstOpenAt: '2026-12-15T15:30:00Z', lastOpenAt: '2026-12-15T15:30:00Z', openCount: 1, clickCount: 0 },
+        { id: 'beta', subject: 'Beta invoice', recipients: ['sam@example.com'], createdAt: '2026-12-15T14:00:00Z', sentAt: '2026-12-15T14:01:00Z', firstOpenAt: null, lastOpenAt: null, openCount: 0, clickCount: 0 }
+      ];
+    });
+    await page.click('#serviceRefreshButton');
+    await page.waitForFunction(() => document.querySelectorAll('.service-detail-button').length === 2, null, { timeout: 5000 });
+    check('fixture loads two service rows for search and filter wiring', true);
+
+    await page.evaluate(() => {
+      const s = document.querySelector('#serviceSearch');
+      s.value = 'alpha';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.waitForFunction(() => document.querySelectorAll('.service-detail-button').length === 1, null, { timeout: 5000 });
+    const searchText = await page.evaluate(() => document.querySelector('#serviceMessageList')?.textContent || '');
+    check('search input narrows service rows by subject', searchText.includes('Alpha report') && !searchText.includes('Beta invoice'));
+
+    await page.evaluate(() => {
+      const s = document.querySelector('#serviceSearch');
+      s.value = '';
+      s.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await page.click('button[data-service-filter="unopened"]');
+    await page.waitForFunction(() => document.querySelectorAll('.service-detail-button').length === 1, null, { timeout: 5000 });
+    const filterText = await page.evaluate(() => document.querySelector('#serviceMessageList')?.textContent || '');
+    const pressed = await page.evaluate(() => document.querySelector('button[data-service-filter="unopened"]')?.getAttribute('aria-pressed'));
+    check('unopened filter button keeps only tracked rows', filterText.includes('Beta invoice') && !filterText.includes('Alpha report') && pressed === 'true', 'pressed=' + pressed);
+
+    await page.click('button[data-service-filter="all"]');
+    await page.waitForFunction(() => document.querySelectorAll('.service-detail-button').length === 2, null, { timeout: 5000 });
+    check('all filter button restores every service row', true);
+
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-sidepanel-detail-refresh.png', fullPage: true });
     await ctx.close();
