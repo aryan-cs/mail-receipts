@@ -615,7 +615,21 @@ function extractRfcMessageIdFromText(text) {
 }
 
 async function captureShowOriginalRfc(message, sender) {
-  const captured = await captureShowOriginalUrl(sender && sender.tab && sender.tab.id, sender && sender.tab && sender.tab.windowId);
+  const sourceTabId = sender?.tab?.id;
+  const sourceWindowId = sender?.tab?.windowId;
+  if (!Number.isFinite(Number(sourceTabId)) || !Number.isFinite(Number(sourceWindowId))) {
+    throw new Error('Could not watch for Gmail original message tab.');
+  }
+
+  const capturePromise = captureShowOriginalUrl(sourceTabId, sourceWindowId);
+  try {
+    await chrome.tabs.sendMessage(sourceTabId, { type: 'SERVICE_TRIGGER_SHOW_ORIGINAL' });
+  } catch (_) {
+    // Gmail may have re-rendered between the request and the click attempt.
+    // Let the watcher time out so the user sees the same actionable error.
+  }
+
+  const captured = await capturePromise;
   if (!captured || typeof captured.url !== 'string') throw new Error('Could not capture Gmail original message URL.');
   const response = await fetch(captured.url, { credentials: 'include' });
   if (!response || !response.ok) throw new Error(`Original message fetch failed (${response && response.status ? response.status : 'unknown'}).`);

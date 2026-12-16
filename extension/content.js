@@ -349,8 +349,25 @@
     debounceTimer = setTimeout(publishIfChanged, MUTATION_DEBOUNCE_MS);
   }
 
+  function triggerGmailShowOriginal() {
+    const menuItem = Array.from(document.querySelectorAll('[role="menuitem"], [role="link"], div[command], span[role="link"]')).find(node => {
+      const text = (node.textContent || '').trim().toLowerCase();
+      const title = ((node.getAttribute && node.getAttribute('title')) || '').trim().toLowerCase();
+      const command = ((node.getAttribute && node.getAttribute('command')) || '').trim().toLowerCase();
+      return text === 'show original' || title === 'show original' || command === 'show original';
+    });
+    if (!menuItem) return false;
+    menuItem.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, view: window }));
+    return true;
+  }
+
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
-    if (sender.id !== chrome.runtime.id || message?.type !== MESSAGE_GET_SNAPSHOT) return false;
+    if (sender.id !== chrome.runtime.id) return false;
+    if (message?.type === 'SERVICE_TRIGGER_SHOW_ORIGINAL') {
+      sendResponse({ ok: triggerGmailShowOriginal() });
+      return false;
+    }
+    if (message?.type !== MESSAGE_GET_SNAPSHOT) return false;
     sendResponse(buildSnapshot());
     return false;
   });
