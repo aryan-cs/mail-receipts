@@ -81,8 +81,8 @@ async function launch() {
       const b = document.querySelector('.mail-view-own-badge');
       return b ? { state: b.dataset.state, checks: b.dataset.checks, text: b.textContent.trim() } : null;
     });
-    check('600-char subject row matches its sent record (single-gray, not untracked question)',
-      !!badge && badge.checks === 'single-gray' && badge.state === 'unopened',
+    check('600-char subject row matches its sent record (green-gray, not untracked question)',
+      !!badge && badge.checks === 'green-gray' && badge.state === 'unopened',
       JSON.stringify(badge));
     check('no page errors', errors.length === 0, errors.join('; '));
     await page.screenshot({ path: '/private/tmp/mailview-long-subject.png', fullPage: true });

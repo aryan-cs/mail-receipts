@@ -23,6 +23,7 @@ const elements = {
   serviceConfigForm: document.getElementById('serviceConfigForm'),
   serviceUrl: document.getElementById('serviceUrl'),
   serviceToken: document.getElementById('serviceToken'),
+  toggleServiceTokenButton: document.getElementById('toggleServiceTokenButton'),
   serviceTokenHint: document.getElementById('serviceTokenHint'),
   saveServiceButton: document.getElementById('saveServiceButton'),
   serviceConfigMessage: document.getElementById('serviceConfigMessage'),
@@ -62,6 +63,9 @@ const state = {
   serviceSearchText: '',
   serviceDetails: {},
   settingsLoaded: false,
+  tokenVisible: false,
+  showingSavedToken: false,
+  revealedSavedToken: '',
 };
 
 function isGmailUrl(url) {
@@ -134,7 +138,8 @@ function statusLabel(status) {
 // send and in green once opened or clicked, plus one muted check (24 grid)
 // after send, so all three states read at the same size.
 const DONE_ALL_FULL_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
-const SINGLE_CHECK_PATH = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z";
+const DONE_ALL_LEFT_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226-226-57-56 198-198 57 56-198 198Z";
+const DONE_ALL_RIGHT_PATH = "M494-240 268-466l56-57 170 170 368-368 56 57-424 424Z";
 const QUESTION_MARK_PATH = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
 
 function statusCheckSvg(status) {
@@ -151,9 +156,10 @@ function statusCheckSvg(status) {
   if (status === 'opened' || status === 'clicked') {
     svg.setAttribute('viewBox', '0 -960 960 960');
     addPath(DONE_ALL_FULL_PATH, 'mv-check-green');
-  } else if (status === 'tracked') {
-    svg.setAttribute('viewBox', '0 0 24 24');
-    addPath(SINGLE_CHECK_PATH, 'mv-check-muted');
+  } else if (status === 'tracked' || status === 'unopened') {
+    svg.setAttribute('viewBox', '0 -960 960 960');
+    addPath(DONE_ALL_LEFT_PATH, 'mv-check-green');
+    addPath(DONE_ALL_RIGHT_PATH, 'mv-check-muted');
   } else if (status === 'pending') {
     svg.setAttribute('viewBox', '0 -960 960 960');
     addPath(DONE_ALL_FULL_PATH, 'mv-check-muted');
@@ -361,6 +367,72 @@ function showServiceEmpty(title, description) {
   elements.serviceMessageList.hidden = true;
 }
 
+function syncTokenVisibilityUi() {
+  const visible = Boolean(state.tokenVisible);
+  elements.serviceToken.type = visible ? 'text' : 'password';
+  const btn = elements.toggleServiceTokenButton;
+  if (!btn) return;
+  btn.setAttribute('aria-pressed', String(visible));
+  btn.setAttribute('aria-label', visible ? 'Hide API token' : 'Show API token');
+  btn.title = visible ? 'Hide token' : 'Show token';
+  const openIcon = typeof btn.querySelector === 'function' ? btn.querySelector('.eye-open-icon') : null;
+  const offIcon = typeof btn.querySelector === 'function' ? btn.querySelector('.eye-off-icon') : null;
+  if (openIcon?.toggleAttribute) openIcon.toggleAttribute('hidden', visible);
+  if (offIcon?.toggleAttribute) offIcon.toggleAttribute('hidden', !visible);
+}
+
+function resetTokenVisibility() {
+  if (state.showingSavedToken && elements.serviceToken.value === state.revealedSavedToken) {
+    elements.serviceToken.value = '';
+  }
+  state.tokenVisible = false;
+  state.showingSavedToken = false;
+  state.revealedSavedToken = '';
+  syncTokenVisibilityUi();
+}
+
+async function readSavedTokenForReveal() {
+  if (globalThis.chrome?.storage?.local?.get) {
+    try {
+      const stored = await chrome.storage.local.get('serviceConfig');
+      const token = stored?.serviceConfig?.apiToken;
+      if (typeof token === 'string' && token) return token;
+    } catch { /* Fall through to runtime message. */ }
+  }
+  const data = await serviceRequest('SERVICE_REVEAL_TOKEN');
+  return typeof data?.apiToken === 'string' ? data.apiToken : '';
+}
+
+async function toggleServiceTokenVisibility() {
+  setServiceMessage('');
+  if (state.tokenVisible) {
+    resetTokenVisibility();
+    return;
+  }
+  const previousUrl = state.serviceConfig?.serviceUrl || '';
+  let sameUrl = false;
+  try {
+    sameUrl = normalizeServiceUrl(elements.serviceUrl.value).url === normalizeServiceUrl(previousUrl).url;
+  } catch {
+    sameUrl = false;
+  }
+  if (!elements.serviceToken.value && state.serviceConfig?.hasApiToken && sameUrl) {
+    try {
+      const token = await readSavedTokenForReveal();
+      if (token) {
+        elements.serviceToken.value = token;
+        state.showingSavedToken = true;
+        state.revealedSavedToken = token;
+      }
+    } catch (error) {
+      setServiceMessage(error.message || 'Could not reveal the saved API token.', 'error');
+      return;
+    }
+  }
+  state.tokenVisible = true;
+  syncTokenVisibilityUi();
+}
+
 function updateServiceTokenHint() {
   const previousUrl = state.serviceConfig?.serviceUrl || '';
   let sameUrl = false;
@@ -369,7 +441,15 @@ function updateServiceTokenHint() {
   } catch {
     sameUrl = false;
   }
-  elements.serviceTokenHint.textContent = state.serviceConfig?.hasApiToken && sameUrl
+  if (!sameUrl && state.showingSavedToken && elements.serviceToken.value === state.revealedSavedToken) {
+    resetTokenVisibility();
+  }
+  const hasSavedToken = Boolean(state.serviceConfig?.hasApiToken && sameUrl);
+  elements.serviceToken.placeholder = hasSavedToken ? '••••••••••••••••••••••••' : 'Paste token';
+  if (elements.serviceToken.dataset) {
+    elements.serviceToken.dataset.saved = hasSavedToken ? 'true' : 'false';
+  }
+  elements.serviceTokenHint.textContent = hasSavedToken
     ? 'The saved token stays masked. Leave this blank to keep it for this URL.'
     : 'Enter the API token for this service URL.';
 }
@@ -748,7 +828,7 @@ async function loadServiceConfig() {
     if (!config || typeof config !== 'object') throw new Error('The service configuration response was incomplete.');
     state.serviceConfig = config;
     elements.serviceUrl.value = typeof config.serviceUrl === 'string' ? config.serviceUrl : '';
-    updateDeliveryWarning(config);
+    updateDeliveryWarning(config.serviceUrl ? config : null);
     updateServiceTokenHint();
     void loadTrackingSettings();
     if (config.serviceUrl) {
@@ -782,7 +862,9 @@ async function saveServiceConfig(event) {
     return;
   }
 
-  const apiToken = elements.serviceToken.value.trim();
+  const apiToken = (state.showingSavedToken && elements.serviceToken.value === state.revealedSavedToken)
+    ? ''
+    : elements.serviceToken.value.trim();
   const previousUrl = state.serviceConfig?.serviceUrl || '';
   let isSameUrl = false;
   try {
@@ -817,6 +899,7 @@ async function saveServiceConfig(event) {
     updateDeliveryWarning(data);
     elements.serviceUrl.value = typeof data.serviceUrl === 'string' ? data.serviceUrl : endpoint.url;
     elements.serviceToken.value = '';
+    resetTokenVisibility();
     updateServiceTokenHint();
     setServiceMessage('Service configuration saved.', '');
     setConfiguredServiceState();
@@ -882,6 +965,7 @@ elements.serviceRefreshButton.addEventListener('click', () => {
 });
 elements.serviceConfigForm.addEventListener('submit', saveServiceConfig);
 elements.serviceUrl.addEventListener('input', updateServiceTokenHint);
+elements.toggleServiceTokenButton?.addEventListener('click', () => { void toggleServiceTokenVisibility(); });
 elements.filters.addEventListener('click', event => {
   const button = event.target.closest('button[data-filter]');
   if (!button) return;

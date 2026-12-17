@@ -1137,6 +1137,8 @@ await acheck("queueServiceRefresh coalesces rapid calls into one load", async ()
 
 
 const DONE_ALL_D = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
+const DONE_ALL_LEFT_D = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226-226-57-56 198-198 57 56-198 198Z";
+const DONE_ALL_RIGHT_D = "M494-240 268-466l56-57 170 170 368-368 56 57-424 424Z";
 const SINGLE_CHECK_D = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z";
 const QUESTION_D = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
 
@@ -1164,10 +1166,22 @@ await acheck("statusIcon and serviceStatusIcon render green done_all for opened 
   }
 });
 
-await acheck("statusIcon and serviceStatusIcon render single muted check for tracked", () => {
+function assertSplitGreenGraySvg(fn, status) {
+  const svg = fn(status);
+  assert.equal(svg.tagName, "SVG");
+  assert.equal(svg.getAttribute("aria-hidden"), "true");
+  assert.equal(svg.getAttribute("viewBox"), "0 -960 960 960");
+  assert.equal(svg.children.length, 2);
+  assert.equal(svg.children[0].getAttribute("class"), "mv-check-green");
+  assert.equal(svg.children[0].getAttribute("d"), DONE_ALL_LEFT_D);
+  assert.equal(svg.children[1].getAttribute("class"), "mv-check-muted");
+  assert.equal(svg.children[1].getAttribute("d"), DONE_ALL_RIGHT_D);
+}
+
+await acheck("statusIcon and serviceStatusIcon render green-gray done_all for tracked", () => {
   resetAll();
-  assertStatusSvg(sandbox.statusIcon, "tracked", "0 0 24 24", "mv-check-muted", SINGLE_CHECK_D);
-  assertStatusSvg(sandbox.serviceStatusIcon, "tracked", "0 0 24 24", "mv-check-muted", SINGLE_CHECK_D);
+  assertSplitGreenGraySvg(sandbox.statusIcon, "tracked");
+  assertSplitGreenGraySvg(sandbox.serviceStatusIcon, "tracked");
 });
 
 await acheck("statusIcon and serviceStatusIcon render muted done_all for pending", () => {
@@ -1342,7 +1356,8 @@ await acheck("makeElement applies tag, class, and text only when provided", () =
 await acheck("statusCheckSvg renders the same glyphs directly as the wrappers", () => {
   resetAll();
   assertStatusSvg(sandbox.statusCheckSvg, "opened", "0 -960 960 960", "mv-check-green", DONE_ALL_D);
-  assertStatusSvg(sandbox.statusCheckSvg, "tracked", "0 0 24 24", "mv-check-muted", SINGLE_CHECK_D);
+  assertSplitGreenGraySvg(sandbox.statusCheckSvg, "tracked");
+  assertStatusSvg(sandbox.statusCheckSvg, "pending", "0 -960 960 960", "mv-check-muted", DONE_ALL_D);
   assertStatusSvg(sandbox.statusCheckSvg, "untracked", "0 0 24 24", null, QUESTION_D);
 });
 

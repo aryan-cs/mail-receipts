@@ -407,7 +407,7 @@
 .mail-view-own-badge[data-state="tracked"]:hover,.mail-view-own-badge[data-state="opened"]:hover,.mail-view-own-badge[data-state="clicked"]:hover,.mail-view-own-badge[data-state="unopened"]:hover{background:var(--mv-surface)}
 .mail-view-own-check{width:20px;height:20px;flex:0 0 auto;fill:currentColor;display:block}
 .mail-view-own-cell .mail-view-own-badge .mail-view-own-check{width:18px!important;height:18px!important}
-.mail-view-own-cell .mail-view-own-badge[data-checks="single-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
+.mail-view-own-cell .mail-view-own-badge[data-checks="green-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="single-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-gray"] .mail-view-own-check,.mail-view-own-cell .mail-view-own-badge[data-checks="double-green"] .mail-view-own-check{width:16px!important;height:16px!important}.mail-view-own-badge .mail-view-own-check{width:20px!important;height:20px!important}
 .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:.8}
 tr .mail-view-own-cell .mv-check-green{fill:var(--mv-green-dim)}
 tr .mail-view-own-cell .mv-check-muted{fill:var(--mv-row-gray)}
@@ -419,7 +419,7 @@ tr .mail-view-own-cell .mail-view-own-badge[data-unread="true"][data-checks="que
 .mail-view-own-badge.mail-view-own-thread-badge .mv-check-muted{fill:var(--mv-muted-thread)}
 .mail-view-own-badge.mail-view-own-thread-badge[data-checks="question"]{color:var(--mv-muted-thread)}
 .mail-view-own-badge.mail-view-own-thread-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
-tr:hover .mail-view-own-badge[data-state="opened"] .mv-check-green,tr:hover .mail-view-own-badge[data-state="clicked"] .mv-check-green{fill:var(--mv-green-hover)}
+tr:hover .mail-view-own-badge[data-state="opened"] .mv-check-green,tr:hover .mail-view-own-badge[data-state="clicked"] .mv-check-green,tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-green{fill:var(--mv-green-hover)}
 tr:hover .mail-view-own-badge[data-state="unopened"] .mv-check-muted,tr:hover .mail-view-own-badge[data-state="tracked"] .mv-check-muted{fill:var(--mv-row-gray-hover)}
 tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"]{color:var(--mv-row-gray-hover)}
 tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opacity:1}
@@ -429,8 +429,8 @@ tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opaci
 .mail-view-own-check .mv-check-muted{fill:var(--mv-on-mute)}
 .mail-view-own-visually-hidden{display:none}
 .mail-view-own-thread-badge{width:28px;height:28px;min-width:28px;margin:0 -4px 0 12px;vertical-align:middle}.mail-view-own-thread-badge .mail-view-own-check{width:20px!important;height:20px!important}
-.mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:6px}
-.mail-view-own-stats-badge .mail-view-own-check{width:20px;height:20px}
+.mail-view-own-stats-badge{display:inline-flex;align-items:center;gap:7px;color:var(--mv-on)}
+.mail-view-own-stats-badge .mail-view-own-check{width:18px;height:18px;display:block;flex:0 0 auto}
 .mail-view-own-cell{white-space:nowrap;padding:0 2px;vertical-align:middle;line-height:0}
 .mail-view-own-inline-cell{display:inline-flex;align-items:center;justify-content:center;margin-right:4px;vertical-align:middle;line-height:0;padding:0}
 .mail-view-own-cell .mail-view-own-badge{width:24px;height:24px;min-width:24px}
@@ -440,28 +440,58 @@ tr:hover .mail-view-own-badge[data-state="untracked"] .mail-view-own-check{opaci
 tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{opacity:1}
 .mail-view-own-overlay{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-surface-2:#d3e3fd;--mv-surface-low:#ffffff;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-inverse:#202124;--mv-primary:#1a73e8;--mv-on-primary:#ffffff;--mv-primary-hover:#1765cc;--mv-primary-container:#d3e3fd;--mv-on-primary-container:#041e49;--mv-secondary-container:#e8f0fe;--mv-border:#dadce0;--mv-ring:#1a73e8;--mv-track-off:#dadce0;--mv-on-error:#ffffff;--mv-error:#b3261e;--mv-error-container:#f9dedc;--mv-on-error-container:#410e0b;--mv-halo:rgba(26,115,232,.55);--mv-green:#2e9e57;position:fixed;inset:0;z-index:9999;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;font-family:"Google Sans Text","Google Sans",Roboto,-apple-system,BlinkMacSystemFont,Arial,sans-serif}
 .mail-view-own-panel{background:var(--mv-bg);color:var(--mv-on);width:90%;max-width:560px;max-height:80vh;overflow:auto;border-radius:28px;box-shadow:0 24px 56px rgba(0,0,0,.55)}
-.mail-view-own-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding:20px 24px 12px}
-.mail-view-own-title{margin:0;font-size:16px;font-weight:650;line-height:1.35;overflow-wrap:anywhere}
-.mail-view-own-close{flex:0 0 auto;width:40px;height:40px;border:none;border-radius:50%;background:var(--mv-surface);color:var(--mv-on);font-size:15px;cursor:pointer;line-height:1;transition:background-color 200ms cubic-bezier(.2,0,0,1)}
-.mail-view-own-close:hover{background:var(--mv-surface-2)}
+.mail-view-own-head{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px 10px}
+.mail-view-own-title{margin:0;font-size:16px;font-weight:650;line-height:1.3;overflow-wrap:anywhere}
+.mail-view-own-close{flex:0 0 auto;display:inline-flex;align-items:center;justify-content:center;width:32px;height:32px;margin-right:-6px;padding:0;border:none;border-radius:50%;background:transparent;color:var(--mv-on-dim);cursor:pointer;line-height:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-own-close svg{width:20px;height:20px;display:block;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;fill:none}
+.mail-view-own-close:hover{background:var(--mv-surface);color:var(--mv-on)}
 .mail-view-own-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
-.mail-view-own-body{padding:8px 24px 24px;font-size:13px}
-.mail-view-own-stats{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--mv-on-dim);font-weight:600}
-.mail-view-own-heading{margin:16px 0 6px;font-size:11px;font-weight:700;letter-spacing:.03em;color:var(--mv-on-mute);text-transform:uppercase}
-.mail-view-own-links{margin:0;padding:0;list-style:none;display:grid;gap:5px}
+.mail-view-own-body{padding:4px 22px 22px;font-size:13px;line-height:1.45}
+.mail-view-own-stats{display:flex;flex-wrap:wrap;align-items:center;gap:6px 12px;color:var(--mv-on-dim);font-size:13px;font-weight:600;line-height:20px}
+.mail-view-own-stats>span{display:inline-flex;align-items:center;min-height:20px;line-height:20px}
+.mail-view-own-stats>span+span::before{content:"·";margin-right:12px;color:var(--mv-on-mute);font-weight:400}
+.mail-view-own-heading{margin:16px 0 8px;font-size:11px;font-weight:700;letter-spacing:.06em;line-height:1.3;color:var(--mv-on-mute);text-transform:uppercase}
+.mail-view-own-links{margin:0;padding:0;list-style:none;display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
 .mail-view-own-link-url{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail-view-own-link-count{color:var(--mv-on-mute);font-size:11px}
-.mail-view-own-timeline{margin:0;padding-left:18px;display:grid;gap:6px}
-.mail-view-own-time{margin-left:8px;color:var(--mv-on-mute)}
+.mail-view-own-timeline{margin:0;padding-left:20px;display:grid;grid-template-columns:minmax(0,1fr);gap:7px;line-height:1.45}
+.mail-view-own-timeline li{padding-left:2px;color:var(--mv-on);font-variant-numeric:tabular-nums}
+.mail-view-own-timeline li::marker{color:var(--mv-on-mute)}
+.mail-view-own-time{margin-left:8px;color:var(--mv-on-mute);font-variant-numeric:tabular-nums}
 .mail-view-own-eventurl{display:block;color:var(--mv-on);text-decoration:underline;text-underline-offset:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .mail-view-own-empty{color:var(--mv-on-dim);margin:0}
 @media (prefers-color-scheme: dark){.mail-view-own-badge,.mail-view-own-overlay{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-surface-2:#3a3a3a;--mv-surface-low:#1c1c1c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-inverse:#111111;--mv-primary:#a8c7fa;--mv-on-primary:#0a305f;--mv-primary-hover:#d3e3fd;--mv-primary-container:#004a77;--mv-on-primary-container:#d3e3fd;--mv-secondary-container:#2c2c2c;--mv-border:#444746;--mv-ring:#a8c7fa;--mv-track-off:#4a4a4a;--mv-on-error:#690005;--mv-error:#ffb4ab;--mv-error-container:#93000a;--mv-on-error-container:#ffdad6;--mv-halo:rgba(168,199,250,.65);--mv-green:#2e9e57;--mv-green-hover:#28d166;--mv-green-dim:#2e9e57;--mv-on-mute-hover:#c9cbc9;--mv-on-mute-dim:#80868b;--mv-row-gray:#a8aba8;--mv-row-gray-hover:#c9cbc9;--mv-muted-thread:#9aa0a6}}.mail-view-own-badge.mv-force-light{--mv-bg:#f6f8fc;--mv-surface:#e8f0fe;--mv-on:#202124;--mv-on-dim:#444746;--mv-on-mute:#5f6368;--mv-green:#2e9e57;--mv-green-hover:#28d166;--mv-green-dim:#2e9e57;--mv-on-mute-hover:#3c4043;--mv-on-mute-dim:#9aa0a6;--mv-row-gray:#5d5d5d;--mv-row-gray-hover:#202124;--mv-muted-thread:#454746;--mv-halo:rgba(26,115,232,.55)}
 .mail-view-own-badge.mv-force-dark{--mv-bg:#111111;--mv-surface:#2c2c2c;--mv-on:#f5f5f5;--mv-on-dim:#c7c9c7;--mv-on-mute:#a8aba8;--mv-green:#2e9e57;--mv-green-hover:#28d166;--mv-green-dim:#2e9e57;--mv-on-mute-hover:#c9cbc9;--mv-on-mute-dim:#80868b;--mv-row-gray:#a8aba8;--mv-row-gray-hover:#c9cbc9;--mv-muted-thread:#9aa0a6;--mv-halo:rgba(168,199,250,.65)}`;
 
   let ownRows = [];
+  let ownHints = {};
   let ownFetchedAt = 0;
   let ownFetchPromise = null;
   let ownModal = null;
+
+  function loadOwnHints() {
+    try {
+      if (typeof chrome === "undefined" || !chrome.storage?.local?.get) return Promise.resolve(ownHints);
+      return chrome.storage.local.get("sentRecordHints").then(stored => {
+        const value = stored && stored.sentRecordHints;
+        if (value && typeof value === "object" && !Array.isArray(value)) ownHints = value;
+        return ownHints;
+      }).catch(() => ownHints);
+    } catch (_) {
+      return Promise.resolve(ownHints);
+    }
+  }
+  void loadOwnHints();
+  try {
+    if (typeof chrome !== "undefined" && chrome.storage?.onChanged?.addListener) {
+      chrome.storage.onChanged.addListener((changes, area) => {
+        if (area === "local" && changes.sentRecordHints?.newValue && typeof changes.sentRecordHints.newValue === "object") {
+          ownHints = changes.sentRecordHints.newValue;
+          void renderOwnBadges();
+        }
+      });
+    }
+  } catch (_) {}
 
   function ensureOwnStyles() {
     if (document.getElementById("mail-view-own-styles")) return;
@@ -676,6 +706,36 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     return cached && cached.fingerprint === fingerprint ? cached.dateText : current;
   }
 
+  function normalizeSnippet(value) {
+    return String(value || "")
+      .replace(/^[\s\-\u2013\u2014:]+/, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+  }
+
+  function rowThreadId(row) {
+    return cleanText(
+      row.getAttribute("data-thread-id") ||
+      row.querySelector("[data-thread-id]")?.getAttribute("data-thread-id") ||
+      row.getAttribute("data-legacy-thread-id") ||
+      row.querySelector("[data-legacy-thread-id]")?.getAttribute("data-legacy-thread-id") ||
+      ""
+    );
+  }
+
+  function rowSnippetText(row) {
+    const raw = visibleText(row, [".y2"]);
+    return normalizeSnippet(raw);
+  }
+
+  function snippetMatchesHint(rowSnippet, hintSnippet) {
+    const left = normalizeSnippet(rowSnippet);
+    const right = normalizeSnippet(hintSnippet);
+    if (!left || !right) return false;
+    return left === right || left.startsWith(right) || right.startsWith(left);
+  }
+
   function assignOwnRecords(rowList, kind, nowMs) {
     const descriptors = rowList.map(row => {
       const subject = visibleText(row, [".bog", "[data-subject]"]) || "";
@@ -684,7 +744,9 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         key: row,
         subject,
         recipient,
-        dateText: rowDateText(row, subject, recipient, nowMs)
+        dateText: rowDateText(row, subject, recipient, nowMs),
+        threadId: rowThreadId(row),
+        snippet: rowSnippetText(row)
       };
     });
     return assignFromDescriptors(descriptors, kind, nowMs);
@@ -772,10 +834,25 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         let distance;
         if (kind === "scheduled" && pending) {
           distance = Number.isFinite(rowDateMs) && Number.isFinite(effectiveMs) ? Math.abs(effectiveMs - rowDateMs) : 0;
+        } else if (Number.isFinite(rowDateMs) && Number.isFinite(effectiveMs)) {
+          // Gmail displays list and thread timestamps truncated to the floor
+          // minute (e.g. 4:22:54 PM renders as "4:22 PM", parsed as 4:22:00).
+          // Floor the record timestamp to its minute when comparing against a
+          // minute-precision row date so a message sent at :54s never appears
+          // closer to the next minute's row than to its own minute.
+          const cmpMs = rowDateMs % 60_000 === 0 ? Math.floor(effectiveMs / 60_000) * 60_000 : effectiveMs;
+          distance = Math.abs(cmpMs - rowDateMs);
         } else {
-          distance = Number.isFinite(rowDateMs) && Number.isFinite(effectiveMs)
-            ? Math.abs(effectiveMs - rowDateMs)
-            : Infinity;
+          distance = Infinity;
+        }
+        const hint = record.id ? ownHints[record.id] : null;
+        if (hint && typeof hint === "object") {
+          if (descriptor.threadId && hint.threadId && descriptor.threadId === hint.threadId) {
+            score = Math.max(score, 6);
+            distance = 0;
+          } else if (descriptor.snippet && hint.snippet && snippetMatchesHint(descriptor.snippet, hint.snippet)) {
+            score = Math.max(score, 5);
+          }
         }
         // Blank subjects match only on strong recipient evidence plus a
         // row date that lines up with the send, within two days. Scheduled
@@ -820,7 +897,8 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
   // green once opened or clicked, plus one muted Material check (24 grid)
   // once sent but unopened, so all three states read at the same size.
   const DONE_ALL_FULL_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226 0L268-466l56-57 170 170 368-368 56 57-424 424Zm0-226-57-56 198-198 57 56-198 198Z";
-  const SINGLE_CHECK_PATH = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41L9 16.17z";
+  const DONE_ALL_LEFT_PATH = "M268-240 42-466l57-56 170 170 56 56-57 56Zm226-226-57-56 198-198 57 56-198 198Z";
+  const DONE_ALL_RIGHT_PATH = "M494-240 268-466l56-57 170 170 368-368 56 57-424 424Z";
   const QUESTION_MARK_PATH = "M10.6 16Q10.6 13.97 10.96 13.09Q11.32 12.2 12.5 11.15Q13.53 10.25 14.06 9.59Q14.6 8.93 14.6 8.07Q14.6 7.05 13.91 6.38Q13.22 5.7 12 5.7Q10.72 5.7 10.06 6.47Q9.4 7.25 9.12 8.05L6.55 6.95Q7.08 5.35 8.47 4.17Q9.88 3 12 3Q14.62 3 16.04 4.46Q17.45 5.92 17.45 7.97Q17.45 9.22 16.91 10.11Q16.38 11 15.22 12.12Q14 13.3 13.74 13.91Q13.47 14.53 13.47 16ZM12 22Q11.18 22 10.59 21.41Q10 20.82 10 20Q10 19.18 10.59 18.59Q11.18 18 12 18Q12.82 18 13.41 18.59Q14 19.18 14 20Q14 20.82 13.41 21.41Q12.82 22 12 22Z";
 
   function ownCheckSvg(checks, state) {
@@ -838,18 +916,17 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     };
     if (checks === "question" || state === "untracked") {
       addPath(QUESTION_MARK_PATH, "mv-check-current", "translate(12 12) scale(0.82) translate(-12 -12)");
-    } else if (checks === "double-gray") {
-      // Tracked but not sent yet (prepared draft or future scheduled send):
-      // the full done_all glyph in gray.
+    } else if (checks === "green-gray" || (state === "unopened" && checks !== "double-gray")) {
+      // Sent and awaiting open: left checkmark green, right checkmark gray.
+      svg.setAttribute("viewBox", "0 -960 960 960");
+      addPath(DONE_ALL_LEFT_PATH, "mv-check-green");
+      addPath(DONE_ALL_RIGHT_PATH, "mv-check-muted");
+    } else if (checks === "double-gray" || state === "tracked") {
+      // Pending send or future scheduled: both checkmarks gray.
       svg.setAttribute("viewBox", "0 -960 960 960");
       addPath(DONE_ALL_FULL_PATH, "mv-check-muted");
-    } else if (checks === "single-gray" || state === "unopened") {
-      // Sent but not opened yet: one full-size muted check. Using only the
-      // front sub-path of done_all would shrink it to a tiny tick at row size.
-      svg.setAttribute("viewBox", "0 0 24 24");
-      addPath(SINGLE_CHECK_PATH, "mv-check-muted");
     } else {
-      // Opened or clicked: the full done_all glyph in green.
+      // Opened or clicked: both checkmarks green.
       svg.setAttribute("viewBox", "0 -960 960 960");
       addPath(DONE_ALL_FULL_PATH, "mv-check-green");
     }
@@ -905,7 +982,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     }
     if (!record.sentAt) return {state: "tracked", label: "Tracked", checks: "double-gray"};
     if (Date.parse(record.sentAt) > Date.now()) return {state: "tracked", label: "Tracked", checks: "double-gray"};
-    return {state: "unopened", label: "Unopened", checks: "single-gray"};
+    return {state: "unopened", label: "Unopened", checks: "green-gray"};
   }
 
   async function refreshOwnRows() {
@@ -1021,9 +1098,16 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     panel.setAttribute("aria-label", "Tracking details");
     const header = ownEl("div", "mail-view-own-head");
     header.append(ownEl("h2", "mail-view-own-title", subject || "Tracking details"));
-    const closeButton = ownEl("button", "mail-view-own-close", "×");
+    const closeButton = ownEl("button", "mail-view-own-close");
     closeButton.type = "button";
     closeButton.setAttribute("aria-label", "Close tracking details");
+    const closeSvg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    closeSvg.setAttribute("viewBox", "0 0 24 24");
+    closeSvg.setAttribute("aria-hidden", "true");
+    const closePath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    closePath.setAttribute("d", "M18 6 6 18M6 6l12 12");
+    closeSvg.append(closePath);
+    closeButton.append(closeSvg);
     closeButton.addEventListener("click", closeOwnModal);
     header.append(closeButton);
     const body = ownEl("div", "mail-view-own-body", "Loading details…");
@@ -1111,8 +1195,16 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         found = table;
       }
       if (!found || out.includes(found)) continue;
-      const recipText = Array.from(found.querySelectorAll(".g2, .yW")).map(el => el.textContent || "").join(" ");
-      if (/^\s*to me\b/i.test(recipText)) continue;
+      const recipText = Array.from(found.querySelectorAll(".hb, .g2, .yW")).map(el => el.textContent || "").join(" ");
+      if (/\bto\s+me\b/i.test(recipText)) continue;
+      const g2Texts = Array.from(found.querySelectorAll(".g2")).map(el => cleanText(el.textContent).toLowerCase()).filter(Boolean);
+      if (g2Texts.length && g2Texts.every(t => t === "me")) continue;
+      const viewer = currentGmailAccountEmail();
+      if (viewer) {
+        const senderEl = found.querySelector(".gD[email]");
+        const senderEmail = senderEl ? cleanText(senderEl.getAttribute("email")).toLowerCase() : "";
+        if (senderEmail && senderEmail !== viewer) continue;
+      }
       out.push(found);
     }
     return out;
@@ -1140,7 +1232,34 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         if (Number.isFinite(sentMs)) return sentMs <= nowMs;
         return Number.isFinite(meta.createdMs) && meta.createdMs <= nowMs + 5 * 60 * 1000;
       });
-      return matches.length === 1 ? matches[0] : null;
+      if (matches.length === 1) return matches[0];
+      if (!matches.length) return null;
+      const container = descriptor.key instanceof Element ? descriptor.key : null;
+      const permId = container ? gmailPermMsgIdFor(container) : null;
+      if (permId) {
+        const byPerm = matches.filter(r => r.id && ownHints[r.id]?.permMsgId === permId);
+        if (byPerm.length === 1) return byPerm[0];
+      }
+      const snippetText = container ? normalizeSnippet(container.innerText || container.textContent || "") : "";
+      if (snippetText) {
+        const bySnippet = matches.filter(r => {
+          const hint = r.id ? normalizeSnippet(ownHints[r.id]?.snippet || "") : "";
+          return hint && hint.length >= 3 && snippetText.includes(hint);
+        });
+        if (bySnippet.length === 1) return bySnippet[0];
+      }
+      const rowDateMs = parseOwnRowDate(descriptor.dateText, nowMs);
+      if (Number.isFinite(rowDateMs)) {
+        const byMinute = matches.filter(r => {
+          const meta = ownRecordMeta(r);
+          const eff = Number.isFinite(meta.sentMs) ? meta.sentMs : meta.createdMs;
+          if (!Number.isFinite(eff)) return false;
+          const cmp = rowDateMs % 60_000 === 0 ? Math.floor(eff / 60_000) * 60_000 : eff;
+          return Math.abs(cmp - rowDateMs) <= 60_000;
+        });
+        if (byMinute.length === 1) return byMinute[0];
+      }
+      return null;
     } catch (_) { return null; }
   }
 
@@ -1843,8 +1962,8 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
 .mail-view-top-brand{display:flex;align-items:center;gap:9px;min-width:0}
 .mail-view-top-logo28{width:40px;height:40px;border-radius:50%;background:var(--mv-surface);color:var(--mv-on);display:inline-flex;align-items:center;justify-content:center;flex-shrink:0}
 .mail-view-top-name{font-size:13px;font-weight:700;color:var(--mv-on);line-height:1.2}
-.mail-view-top-close{width:40px;height:40px;background:var(--mv-surface);border:none;cursor:pointer;color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%;flex-shrink:0;font-family:inherit;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
-.mail-view-top-close:hover{background:var(--mv-surface-2);color:var(--mv-on)}
+.mail-view-top-close{width:32px;height:32px;margin-right:-4px;background:transparent;border:none;cursor:pointer;color:var(--mv-on-dim);display:flex;align-items:center;justify-content:center;padding:0;border-radius:50%;flex-shrink:0;font-family:inherit;line-height:0;transition:background-color 200ms cubic-bezier(.2,0,0,1),color 200ms cubic-bezier(.2,0,0,1)}
+.mail-view-top-close:hover{background:var(--mv-surface);color:var(--mv-on)}
 .mail-view-top-close:focus-visible{outline:none;box-shadow:0 0 0 2px var(--mv-bg),0 0 0 4px var(--mv-halo)}
 .mail-view-top-stats{display:flex;padding:10px 16px 12px;gap:8px}
 .mail-view-top-card{flex:1;display:flex;flex-direction:column;align-items:center;background:var(--mv-surface);border:none;border-radius:28px;padding:12px 8px 10px;gap:4px;text-align:center}
@@ -2078,7 +2197,7 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     closeBtn.type = "button";
     closeBtn.title = "Close";
     closeBtn.setAttribute("aria-label", "Close Mail Receipts menu");
-    closeBtn.append(topSvg("x", 15));
+    closeBtn.append(topSvg("x", 20));
     closeBtn.addEventListener("click", event => { event.stopPropagation(); closeTopPanel(); });
     head.append(brand, closeBtn);
 
@@ -2281,13 +2400,52 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
     if (!topSettingsLoaded) void refreshTopSettings();
   }
 
+  function currentGmailAccountEmail() {
+    try {
+      const nodes = document.querySelectorAll('[aria-label*="Google Account" i], a[href*="SignOutOptions"], [data-email]');
+      for (const node of nodes) {
+        const raw = [
+          node.getAttribute("data-email"),
+          node.getAttribute("aria-label"),
+          node.getAttribute("title")
+        ].filter(Boolean).join(" ");
+        const match = raw.match(/[a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,}/i);
+        if (match) return match[0].toLowerCase();
+      }
+      const titleMatch = String(document.title || "").match(/-\s*([a-z0-9._%+-]+@[a-z0-9.-]+\.[a-z]{2,})\s*-/i);
+      if (titleMatch) return titleMatch[1].toLowerCase();
+    } catch (_) {}
+    return "";
+  }
+
   function stripOwnPixels() {
     try {
       const main = document.querySelector('[role="main"]');
       if (!main) return;
+      const inOwnFolder = isSentView() || isScheduledView();
+      if (!inOwnFolder && !ownFetchedAt) {
+        void refreshOwnRows();
+        return;
+      }
+      const viewer = inOwnFolder ? "" : currentGmailAccountEmail();
       for (const img of main.querySelectorAll('img[src*="/p/"]')) {
         const src = img.getAttribute("src") || img.src || "";
-        if (/\/p\/[0-9a-f-]+\.gif(?:[?#]|$)/i.test(src)) img.remove();
+        const match = src.match(/\/p\/([0-9a-f-]{36})\.gif(?:[?#]|$)/i);
+        if (!match) continue;
+        if (inOwnFolder) {
+          img.remove();
+          continue;
+        }
+        const record = ownRows.find(item => item && item.id === match[1]);
+        if (!record) continue;
+        const recipients = Array.isArray(record.recipients)
+          ? record.recipients.map(r => String(r || "").trim().toLowerCase()).filter(Boolean)
+          : [];
+        // If this Gmail tab belongs to one of the message's recipients (e.g. a
+        // secondary account open in the same browser), leave the pixel intact
+        // so opening the received email records the open.
+        if (viewer && recipients.includes(viewer)) continue;
+        if (viewer) img.remove();
       }
     } catch (_) {}
   }

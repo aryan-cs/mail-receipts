@@ -1,4 +1,8 @@
 const SERVICE_CONFIG_KEY = "serviceConfig";
+
+if (typeof importScripts === "function") {
+  try { importScripts("local-config.js"); } catch (_) {}
+}
 const PENDING_SENT_KEY = "pendingSentMarks";
 const LIVE_ALARM_NAME = "mail-view-service-live";
 const SENT_ALARM_NAME = "mail-view-pending-sent";
@@ -72,7 +76,19 @@ function servicePermissionPattern(serviceUrl) {
 
 async function readServiceConfig() {
   const stored = await chrome.storage.local.get(SERVICE_CONFIG_KEY);
-  const config = stored[SERVICE_CONFIG_KEY];
+  let config = stored[SERVICE_CONFIG_KEY];
+  if ((!config || typeof config.serviceUrl !== "string" || typeof config.apiToken !== "string") &&
+      globalThis.__MAIL_VIEW_LOCAL_CONFIG__ &&
+      typeof globalThis.__MAIL_VIEW_LOCAL_CONFIG__.serviceUrl === "string" &&
+      typeof globalThis.__MAIL_VIEW_LOCAL_CONFIG__.apiToken === "string") {
+    config = {
+      serviceUrl: globalThis.__MAIL_VIEW_LOCAL_CONFIG__.serviceUrl,
+      apiToken: globalThis.__MAIL_VIEW_LOCAL_CONFIG__.apiToken
+    };
+    try {
+      await chrome.storage.local.set({ [SERVICE_CONFIG_KEY]: config });
+    } catch (_) {}
+  }
   if (!config || typeof config.serviceUrl !== "string" || typeof config.apiToken !== "string") {
     return null;
   }
@@ -282,6 +298,25 @@ function eventCount(value) {
   return Number.isFinite(count) && count >= 1 ? Math.trunc(count) : 1;
 }
 
+function broadcastToGmailTabs(payload) {
+  try {
+    if (!chrome.tabs?.query || !chrome.tabs?.sendMessage) return;
+    const queried = chrome.tabs.query({ url: "https://mail.google.com/*" });
+    if (queried && typeof queried.then === "function") {
+      queried.then(tabs => {
+        for (const tab of tabs || []) {
+          if (Number.isInteger(tab?.id)) {
+            try {
+              const sent = chrome.tabs.sendMessage(tab.id, payload);
+              if (sent && typeof sent.catch === "function") sent.catch(() => {});
+            } catch (_) {}
+          }
+        }
+      }).catch(() => {});
+    }
+  } catch (_) {}
+}
+
 function publishOpenEvent(payload) {
   const event = {
     id: payload.id,
@@ -292,15 +327,17 @@ function publishOpenEvent(payload) {
     first: Boolean(payload.first)
   };
 
+  const messagePayload = {
+    type: "SERVICE_OPEN_EVENT",
+    event
+  };
   try {
-    const pending = chrome.runtime.sendMessage({
-      type: "SERVICE_OPEN_EVENT",
-      event
-    });
+    const pending = chrome.runtime.sendMessage(messagePayload);
     if (pending && typeof pending.catch === "function") pending.catch(() => {});
   } catch (_) {
     // The side panel may be closed; the next list refresh remains authoritative.
   }
+  if (typeof broadcastToGmailTabs === "function") broadcastToGmailTabs(messagePayload);
 
   const notificationId = `mail-view-open-${event.id}`;
   const message = event.subject
@@ -324,15 +361,17 @@ function publishClickEvent(payload) {
     clickCount: eventCount(payload.clickCount)
   };
 
+  const messagePayload = {
+    type: "SERVICE_CLICK_EVENT",
+    event
+  };
   try {
-    const pending = chrome.runtime.sendMessage({
-      type: "SERVICE_CLICK_EVENT",
-      event
-    });
+    const pending = chrome.runtime.sendMessage(messagePayload);
     if (pending && typeof pending.catch === "function") pending.catch(() => {});
   } catch (_) {
     // The side panel may be closed; the next list refresh remains authoritative.
   }
+  if (typeof broadcastToGmailTabs === "function") broadcastToGmailTabs(messagePayload);
 
   // Per-message id like opens, so repeat clicks replace the count in the
   // same alert instead of stacking one alert per click.
@@ -483,12 +522,14 @@ async function setSentAlarm(hasPending) {
 }
 
 function publishSentConfirmation(id, sentAt, rfcMessageId) {
+  const payload = { type: "SERVICE_SENT_CONFIRMED", id, sentAt, ...(rfcMessageId ? { rfcMessageId } : {}) };
   try {
-    const result = chrome.runtime.sendMessage({ type: "SERVICE_SENT_CONFIRMED", id, sentAt, ...(rfcMessageId ? { rfcMessageId } : {}) });
+    const result = chrome.runtime.sendMessage(payload);
     if (result && typeof result.catch === "function") result.catch(() => {});
   } catch (_) {
     // The panel may be closed; the next list refresh remains authoritative.
   }
+  if (typeof broadcastToGmailTabs === "function") broadcastToGmailTabs(payload);
 }
 
 async function flushSentMarks() {
@@ -696,6 +737,13 @@ async function handleServiceMessage(message, sender) {
   switch (message.type) {
     case "SERVICE_GET_CONFIG":
       return await safeConfigStatus();
+    case "SERVICE_REVEAL_TOKEN": {
+      const config = await readServiceConfig();
+      return {
+        serviceUrl: config?.serviceUrl || "",
+        apiToken: typeof config?.apiToken === "string" ? config.apiToken : ""
+      };
+    }
     case "SERVICE_CONFIGURE":
       return await configureService(message);
     case "SERVICE_LIST": {
@@ -818,7 +866,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   if (!isServiceType) return false;
 
   const sidePanelOnly = new Set([
-    "SERVICE_GET_CONFIG", "SERVICE_CONFIGURE",
+    "SERVICE_GET_CONFIG", "SERVICE_REVEAL_TOKEN", "SERVICE_CONFIGURE",
     "SERVICE_LINKS"
   ]);
   const gmailOnly = new Set(["SERVICE_CREATE", "SERVICE_SENT", "SERVICE_OPEN_PANEL", "SERVICE_CAPTURE_ORIGINAL_URL", "SERVICE_BACKFILL_FROM_SHOW_ORIGINAL"]);

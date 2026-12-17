@@ -66,7 +66,11 @@ function formatLocalTime(iso, settings = {}) {
 }
 function normalizeRfcMessageId(value) {
   if (typeof value !== 'string') return null;
-  const trimmed = value.trim();
+  const trimmed = value.trim()
+    .replace(/^&lt;/i, '<')
+    .replace(/&gt;$/i, '>')
+    .replace(/^<lt;/i, '<')
+    .replace(/&gt;>$/i, '>');
   if (!trimmed || trimmed.length > 998) return null;
   const inner = trimmed.startsWith('<') && trimmed.endsWith('>') ? trimmed.slice(1, -1) : trimmed;
   if (!inner || inner.length > 998 || /[\s<>]/.test(inner) || /[\u0000-\u001f\u007f]/.test(inner)) return null;
@@ -240,6 +244,7 @@ async function recordClick(env, link, request) {
   const clickId = crypto.randomUUID();
   const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
   const ipHash = await hashIp(request);
+  const clickJobId = `click:${link.message_id}:${link.id}`;
   await env.DB.batch([
     env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash)
       VALUES (?, ?, ?, ?, ?, ?, ?)`)
@@ -248,7 +253,7 @@ async function recordClick(env, link, request) {
       (id, message_id, kind, due_at, next_attempt_at)
       SELECT ?, id, 'click', ?, ?
       FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
-      .bind(`click:${link.message_id}`, stamp, stamp, link.message_id),
+      .bind(clickJobId, stamp, stamp, link.message_id),
     env.DB.prepare(`UPDATE notification_jobs SET status = 'cancelled'
       WHERE message_id = ? AND kind LIKE 'reminder%' AND status = 'pending'`).bind(link.message_id)
   ]);
@@ -261,7 +266,7 @@ async function recordClick(env, link, request) {
     subject: message?.subject || '', clickedAt: stamp,
     clickCount: Number(countRow?.n || 0)
   };
-  await Promise.allSettled([broadcast(env, event), deliverDue(env, `click:${link.message_id}`)]);
+  await Promise.allSettled([broadcast(env, event), deliverDue(env, clickJobId)]);
   return event;
 }
 
@@ -303,7 +308,10 @@ function emailFor(job, settings = {}) {
   const rfcId = normalizeRfcMessageId(job.rfc_message_id || job.rfcMessageId || '');
   const headers = rfcId ? { 'In-Reply-To': rfcId, References: rfcId } : undefined;
   function mailSubject(prefix) {
-    if (rfcId) return /^re:/i.test(displaySubject) ? displaySubject : `Re: ${displaySubject}`;
+    if (rfcId) {
+      if (!rawSubject) return 'Re:';
+      return /^re:/i.test(displaySubject) ? displaySubject : `Re: ${displaySubject}`;
+    }
     if (!rawSubject) {
       const bits = [`${prefix}: ${displaySubject}`];
       if (recipients) bits.push(`to ${recipients}`);
@@ -357,7 +365,7 @@ Clicked: ${when}${urlLine}
   const when = formatLocalTime(job.message_sent_at, settings);
   return decorate({
     subject: mailSubject(`Still unopened after ${hours} hours`),
-    text: `Your email has not been opened after ${hours} hours.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nSent: ${when}\n`
+    text: `Your email has still not been opened.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nSent: ${when}\nUnopened for: ${hours} hours\n`
   });
 }
 
@@ -443,9 +451,14 @@ async function deliverDue(env, onlyId = null) {
     }
     if (job && job.kind === 'click' && !job.click_url) {
       try {
-        const latestClick = await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
-          .bind(job.message_id).first();
-        if (latestClick) { job.click_url = latestClick.url; job.clicked_at = latestClick.clicked_at; }
+        const idParts = String(job.id || '').split(':');
+        const jobLinkId = idParts.length >= 3 ? idParts.slice(2).join(':') : null;
+        const matchedClick = jobLinkId
+          ? await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? AND link_id = ? ORDER BY clicked_at ASC LIMIT 1')
+              .bind(job.message_id, jobLinkId).first()
+          : await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
+              .bind(job.message_id).first();
+        if (matchedClick) { job.click_url = matchedClick.url; job.clicked_at = matchedClick.clicked_at; }
       } catch { /* The click time in due_at still formats correctly. */ }
     }
     if (!job) {
@@ -491,14 +504,13 @@ async function deliverDue(env, onlyId = null) {
         continue;
       }
     }
-    if (job.kind === 'open' && !normalizeRfcMessageId(job.rfc_message_id || '')) {
-      if (job.attempts < 24) {
-        const retryAt = new Date(Date.now() + 5_000).toISOString();
-        await env.DB.prepare(`UPDATE notification_jobs SET status = 'pending', next_attempt_at = ?,
-          locked_until = NULL, last_error = 'Waiting for Gmail Message-ID backfill'
-          WHERE id = ? AND locked_until = ?`).bind(retryAt, job.id, lease).run();
-        continue;
-      }
+    if ((job.kind === 'open' || job.kind === 'click') && !normalizeRfcMessageId(job.rfc_message_id || '') &&
+        job.message_sent_at && Date.now() - Date.parse(job.message_sent_at) < 4_000) {
+      await new Promise(resolve => setTimeout(resolve, 1_200));
+      try {
+        const fresh = await env.DB.prepare('SELECT rfc_message_id FROM messages WHERE id = ?').bind(job.message_id).first();
+        if (fresh?.rfc_message_id) job.rfc_message_id = fresh.rfc_message_id;
+      } catch { /* Proceed immediately with unthreaded alert rather than delaying delivery. */ }
     }
     try {
       const providerId = await sendResend(env, job, settings);

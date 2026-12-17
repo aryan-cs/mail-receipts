@@ -29,7 +29,8 @@
     "default_path": "sidepanel.html"
   },
   "host_permissions": [
-    "https://mail.google.com/*"
+    "https://mail.google.com/*",
+    "https://mail-tracker.zoro-server.workers.dev/*"
   ],
   "optional_host_permissions": [
     "https://*/*",
@@ -43,10 +44,19 @@
       ],
       "js": [
         "content.js",
-        "compose.js",
-        "gmail-send-observer.js"
+        "compose.js"
       ],
       "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": [
+        "gmail-send-observer.js"
+      ],
+      "matches": [
+        "https://mail.google.com/*"
+      ]
     }
   ]
 }

@@ -49,13 +49,13 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
       await page.waitForTimeout(500);
       const got = await badges(page);
-      const wantChecks = 'double-green,double-green,question,single-gray,double-gray,question,question,double-green,question,double-green,single-gray,question,single-gray,double-gray';
+      const wantChecks = 'double-green,double-green,question,green-gray,double-gray,question,question,double-green,question,double-green,green-gray,question,green-gray,double-gray';
       const wantLabels = 'Opened 3x|opened,Clicked 2x|clicked,Untracked|untracked,Unopened|unopened,Tracked|tracked,Untracked|untracked,Untracked|untracked,Opened 1x|opened,Untracked|untracked,Opened 4x|opened,Unopened|unopened,Untracked|untracked,Unopened|unopened,Tracked|tracked';
       check('sent one-to-one checks sequence', got.map(b => b.checks).join(',') === wantChecks, got.map(b => b.checks).join(','));
       check('sent labels and states', got.map(b => b.text + '|' + b.state).join(',') === wantLabels, got.map(b => b.text + '|' + b.state).join(','));
-      check('sent-unopened badge is a single muted check', got[3].paths === 1 && got[3].pathClasses.join(' ').includes('mv-check-muted') && got[3].viewBox === '0 0 24 24', got[3].pathClasses.join(',') + ' viewBox=' + got[3].viewBox);
+      check('sent-unopened badge is green-gray split done_all', got[3].paths === 2 && got[3].pathClasses.join(',') === 'mv-check-green,mv-check-muted' && got[3].viewBox === '0 -960 960 960', got[3].pathClasses.join(',') + ' viewBox=' + got[3].viewBox);
       check('pending tracked badge is a double muted check', got[4].paths === 1 && got[4].pathClasses.join(' ').includes('mv-check-muted') && got[4].viewBox === '0 -960 960 960', got[4].pathClasses.join(',') + ' viewBox=' + got[4].viewBox);
-      check('blank-subject test row is single gray', got[12].checks === 'single-gray' && got[12].text === 'Unopened' && got[13].checks === 'double-gray' && got[13].text === 'Tracked', got[12].checks + '/' + got[12].text + ' ' + got[13].checks + '/' + got[13].text);
+      check('blank-subject test row is single gray', got[12].checks === 'green-gray' && got[12].text === 'Unopened' && got[13].checks === 'double-gray' && got[13].text === 'Tracked', got[12].checks + '/' + got[12].text + ' ' + got[13].checks + '/' + got[13].text);
       check('double green badges are single green glyph', got[0].paths === 1 && got[0].pathClasses.join(' ').includes('mv-check-green'), got[0].pathClasses.join(','));
       await page.screenshot({path: path.join(OUT, 'sent-light.png'), fullPage: true});
       const fillOf = async (idx) => page.evaluate((i) => {
@@ -65,7 +65,7 @@ async function newPage(browser, scheme) {
       const singleFill = await fillOf(3);
       const doubleGrayFill = await fillOf(4);
       const doubleGreenFill = await fillOf(0);
-      check('single and double gray fills are muted, double green is green', singleFill.length === 1 && doubleGrayFill.length === 1 && singleFill[0] === doubleGrayFill[0] && doubleGreenFill[0] !== singleFill[0], singleFill.join(',') + ' | ' + doubleGrayFill.join(',') + ' | ' + doubleGreenFill.join(','));
+      check('sent-unopened is green+gray, pending is muted gray, opened is green', singleFill.length === 2 && doubleGrayFill.length === 1 && singleFill[0] === doubleGreenFill[0] && singleFill[1] === doubleGrayFill[0], singleFill.join(',') + ' | ' + doubleGrayFill.join(',') + ' | ' + doubleGreenFill.join(','));
       await page.evaluate(() => {
         const row = document.querySelectorAll('tr.zA')[3];
         window.__mvBeforeCell = row.querySelector('.mail-view-own-cell');
@@ -144,8 +144,8 @@ async function newPage(browser, scheme) {
         window.dispatchEvent(new Event('resize'));
       });
       await page.waitForTimeout(900);
-      const readMutedFill = await fillAt(3);
-      const unreadMutedFill = await fillAt(10);
+      const readMutedFill = await page.evaluate(() => { const p = document.querySelectorAll('.mail-view-own-badge')[3]?.querySelector('.mv-check-muted'); return p ? getComputedStyle(p).fill : ''; });
+      const unreadMutedFill = await page.evaluate(() => { const p = document.querySelectorAll('.mail-view-own-badge')[10]?.querySelector('.mv-check-muted'); return p ? getComputedStyle(p).fill : ''; });
       check('read and unread rows rest at native gray #5D5D5D', readMutedFill === 'rgb(93, 93, 93)' && unreadMutedFill === 'rgb(93, 93, 93)', 'row3=' + readMutedFill + ' row10=' + unreadMutedFill);
       const questionColor = await page.evaluate(() => { const b = document.querySelectorAll('.mail-view-own-badge')[8]; return b ? getComputedStyle(b).color + ' / ' + b.dataset.checks : 'missing'; });
       check('question mark rests at native gray #5D5D5D', questionColor === 'rgb(93, 93, 93) / question', questionColor);
@@ -162,7 +162,7 @@ async function newPage(browser, scheme) {
       });
       await page.waitForTimeout(1200);
       const afterHover = await badges(page);
-      check('Gmail hover date hiding keeps settled badges', afterHover[12].checks === 'single-gray' && afterHover[8].checks === 'question' && afterHover[2].checks === 'question' && afterHover[0].checks === 'double-green', 'row12=' + afterHover[12].checks + ' row8=' + afterHover[8].checks + ' row2=' + afterHover[2].checks + ' row0=' + afterHover[0].checks);
+      check('Gmail hover date hiding keeps settled badges', afterHover[12].checks === 'green-gray' && afterHover[8].checks === 'question' && afterHover[2].checks === 'question' && afterHover[0].checks === 'double-green', 'row12=' + afterHover[12].checks + ' row8=' + afterHover[8].checks + ' row2=' + afterHover[2].checks + ' row0=' + afterHover[0].checks);
       await page.screenshot({path: path.join(OUT, 'sent-hover-light.png'), fullPage: true});
       await ctx.close();
     }
@@ -175,7 +175,7 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
       await page.waitForTimeout(500);
       const got = await badges(page);
-      check('dark sent checks sequence', got.map(b => b.checks).join(',') === 'double-green,double-green,question,single-gray,double-gray,question,question,double-green,question,double-green,single-gray,question,single-gray,double-gray', got.map(b => b.checks).join(','));
+      check('dark sent checks sequence', got.map(b => b.checks).join(',') === 'double-green,double-green,question,green-gray,double-gray,question,question,double-green,question,double-green,green-gray,question,green-gray,double-gray', got.map(b => b.checks).join(','));
       await page.evaluate(() => { document.body.style.background = '#161616'; });
       await page.screenshot({path: path.join(OUT, 'sent-dark.png'), fullPage: true});
       await ctx.close();
@@ -201,7 +201,7 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-badge').length === 14);
       await page.waitForTimeout(400);
       const got = await badges(page);
-      check('scoped in:sent search matches sent view', got[0].checks === 'double-green' && got[3].checks === 'single-gray' && got[7].text === 'Opened 1x' && got[12].checks === 'single-gray', got.map(b => b.checks).join(','));
+      check('scoped in:sent search matches sent view', got[0].checks === 'double-green' && got[3].checks === 'green-gray' && got[7].text === 'Opened 1x' && got[12].checks === 'green-gray', got.map(b => b.checks).join(','));
       await ctx.close();
     }
     {
@@ -221,7 +221,7 @@ async function newPage(browser, scheme) {
           starAfter: Boolean(host && host.querySelector('.star') && b.compareDocumentPosition(host.querySelector('.star')) & Node.DOCUMENT_POSITION_FOLLOWING)
         };
       }));
-      check('thread badges follow each message timestamp', threadBadges.map(b => b.checks).join(',') === 'single-gray,double-green,question' && threadBadges.every(b => b.afterTime && b.inHeader), JSON.stringify(threadBadges));
+      check('thread badges follow each message timestamp', threadBadges.map(b => b.checks).join(',') === 'green-gray,double-green,question' && threadBadges.every(b => b.afterTime && b.inHeader), JSON.stringify(threadBadges));
       check('thread badges sit before star actions', threadBadges.every(b => b.starAfter), JSON.stringify(threadBadges.map(b => b.starAfter)));
       await page.screenshot({path: path.join(OUT, 'thread-light.png'), fullPage: true});
       await page.locator('.mail-view-own-thread-badge').nth(0).click();
@@ -278,10 +278,10 @@ async function newPage(browser, scheme) {
       await page.evaluate(() => { document.body.style.background = '#161616'; });
       await page.screenshot({path: path.join(OUT, 'thread-dark.png'), fullPage: true});
       const got = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks).join(','));
-      check('dark thread checks sequence', got === 'single-gray,double-green,question', got);
+      check('dark thread checks sequence', got === 'green-gray,double-green,question', got);
       const darkThreadMutedFill = await page.evaluate(() => {
         const b = document.querySelectorAll('.mail-view-own-thread-badge')[0];
-        const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
+        const pth = b ? b.querySelector('svg.mail-view-own-check .mv-check-muted') : null;
         return pth ? getComputedStyle(pth).fill : '';
       });
       check('dark thread muted gray is #9AA0A6', darkThreadMutedFill === 'rgb(154, 160, 166)', darkThreadMutedFill);
@@ -302,7 +302,7 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
       await page.waitForTimeout(500);
       const bareThread = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => ({state: b.dataset.state, checks: b.dataset.checks})));
-      check('thread bare-time date still matches blank-subject record', bareThread[0].checks === 'single-gray' && bareThread[0].state === 'unopened', JSON.stringify(bareThread));
+      check('thread bare-time date still matches blank-subject record', bareThread[0].checks === 'green-gray' && bareThread[0].state === 'unopened', JSON.stringify(bareThread));
       const threadGreenFill = await page.evaluate(() => {
         const b = document.querySelectorAll('.mail-view-own-thread-badge')[1];
         const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
@@ -311,7 +311,7 @@ async function newPage(browser, scheme) {
       check('opened thread double green is vivid', bareThread[1].checks === 'double-green' && threadGreenFill === 'rgb(40, 209, 102)', JSON.stringify(bareThread[1]) + ' fill=' + threadGreenFill);
       const threadGray = await page.evaluate(() => {
         const badges = document.querySelectorAll('.mail-view-own-thread-badge');
-        const mutedPath = badges[0] ? badges[0].querySelector('svg.mail-view-own-check path') : null;
+        const mutedPath = badges[0] ? badges[0].querySelector('svg.mail-view-own-check .mv-check-muted') : null;
         const questionBadge = badges[2] || null;
         const questionSvg = questionBadge ? questionBadge.querySelector('svg.mail-view-own-check') : null;
         const badgeStyle = badges[0] ? getComputedStyle(badges[0]) : null;
@@ -364,7 +364,7 @@ async function newPage(browser, scheme) {
       const liveShape = await page.evaluate(() => {
         const first = document.querySelectorAll('.mail-view-own-thread-badge')[0];
         const question = document.querySelectorAll('.mail-view-own-thread-badge')[2];
-        const path = first ? first.querySelector('svg.mail-view-own-check path') : null;
+        const path = first ? first.querySelector('svg.mail-view-own-check .mv-check-muted') : null;
         return {
           checks: first ? first.dataset.checks : null,
           state: first ? first.dataset.state : null,
@@ -372,7 +372,7 @@ async function newPage(browser, scheme) {
           questionColor: question ? getComputedStyle(question).color : ''
         };
       });
-      check('live screenshot header shape still resolves to tracked single gray', liveShape.checks === 'single-gray' && liveShape.state === 'unopened', JSON.stringify(liveShape));
+      check('live screenshot header shape still resolves to tracked single gray', liveShape.checks === 'green-gray' && liveShape.state === 'unopened', JSON.stringify(liveShape));
       check('live screenshot thread muted color matches native header icons #454746', liveShape.mutedFill === 'rgb(69, 71, 70)' && liveShape.questionColor === 'rgb(69, 71, 70)', JSON.stringify(liveShape));
       await page.screenshot({path: path.join(OUT, 'thread-live-shape-light.png'), fullPage: true});
       await ctx.close();
@@ -421,7 +421,7 @@ async function newPage(browser, scheme) {
         const first = document.querySelectorAll('.mail-view-own-thread-badge')[0];
         return first ? { checks: first.dataset.checks, state: first.dataset.state, text: first.textContent.trim() } : null;
       });
-      check('pending self-send prepares do not shadow the one real sent record when thread date parsing fails', orphanFallback && orphanFallback.checks === 'single-gray' && orphanFallback.state === 'unopened', JSON.stringify(orphanFallback));
+      check('pending self-send prepares do not shadow the one real sent record when thread date parsing fails', orphanFallback && orphanFallback.checks === 'green-gray' && orphanFallback.state === 'unopened', JSON.stringify(orphanFallback));
       await ctx.close();
     }
     {
@@ -476,7 +476,7 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
       await page.waitForTimeout(500);
       const realworld = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks));
-      check('thread realworld header variants still match records', realworld.join(',') === 'single-gray,double-green,question', realworld.join(','));
+      check('thread realworld header variants still match records', realworld.join(',') === 'green-gray,double-green,question', realworld.join(','));
       await page.screenshot({path: path.join(OUT, 'thread-realworld-light.png'), fullPage: true});
       await ctx.close();
     }
@@ -493,7 +493,7 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
       await page.waitForTimeout(500);
       const collapsed = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks));
-      check('thread collapsed message still matches its record', collapsed.join(',') === 'single-gray,double-green,question', collapsed.join(','));
+      check('thread collapsed message still matches its record', collapsed.join(',') === 'green-gray,double-green,question', collapsed.join(','));
       await page.screenshot({path: path.join(OUT, 'thread-collapsed-light.png'), fullPage: true});
       await ctx.close();
     }
@@ -532,7 +532,7 @@ async function newPage(browser, scheme) {
       await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge').length === 3);
       await page.waitForTimeout(500);
       const variants = await page.evaluate(() => Array.from(document.querySelectorAll('.mail-view-own-thread-badge')).map(b => b.dataset.checks));
-      check('thread DOM variants (stray heading, h3 sender, sender pollution, relative and full-month dates) still match', variants.join(',') === 'single-gray,double-green,question', variants.join(','));
+      check('thread DOM variants (stray heading, h3 sender, sender pollution, relative and full-month dates) still match', variants.join(',') === 'green-gray,double-green,question', variants.join(','));
       await page.screenshot({path: path.join(OUT, 'thread-dom-variants-light.png'), fullPage: true});
       await ctx.close();
     }
@@ -565,7 +565,7 @@ async function newPage(browser, scheme) {
         const line = first.querySelector('.g2');
         if (line) line.innerHTML = 'to Aryan <span email="aryan.cs.app@gmail.com"></span>';
       });
-      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge')[0]?.dataset.checks === 'single-gray', null, {timeout: 5000});
+      await page.waitForFunction(() => document.querySelectorAll('.mail-view-own-thread-badge')[0]?.dataset.checks === 'green-gray', null, {timeout: 5000});
       check('thread badge updates in place when header finishes hydrating', true);
       await page.screenshot({path: path.join(OUT, 'thread-hydration-light.png'), fullPage: true});
       await ctx.close();
@@ -619,7 +619,7 @@ async function newPage(browser, scheme) {
         return badges.filter(Boolean).length === 3 &&
           !badges[0] &&
           badges[1]?.dataset.checks === 'double-green' &&
-          badges[2]?.dataset.checks === 'single-gray' &&
+          badges[2]?.dataset.checks === 'green-gray' &&
           badges[3]?.dataset.checks === 'question';
       }, null, {timeout: 5000});
       const navThread = await page.evaluate(() => {
@@ -635,7 +635,7 @@ async function newPage(browser, scheme) {
           })
         };
       });
-      check('thread navigation rerender keeps badges on sent replies only', JSON.stringify(navThread.rowHasBadge) === '[false,true,true,true]' && navThread.checks.join(',') === 'double-green,single-gray,question' && navThread.afterTime, JSON.stringify(navThread));
+      check('thread navigation rerender keeps badges on sent replies only', JSON.stringify(navThread.rowHasBadge) === '[false,true,true,true]' && navThread.checks.join(',') === 'double-green,green-gray,question' && navThread.afterTime, JSON.stringify(navThread));
       await page.screenshot({path: path.join(OUT, 'thread-navigation-light.png'), fullPage: true});
       await ctx.close();
     }
@@ -697,7 +697,7 @@ async function newPage(browser, scheme) {
         return {count: badges.length, sameNodes, removed: window.__mvRemovedBadges, checks: badges.map(b => b.dataset.checks).join(',')};
       });
       check('badges keep node identity through 3s of DOM churn', stability.count === 14 && stability.sameNodes && stability.removed === 0, JSON.stringify(stability));
-      check('checks sequence unchanged after 3s churn', stability.checks === 'double-green,double-green,question,single-gray,double-gray,question,question,double-green,question,double-green,single-gray,question,single-gray,double-gray', stability.checks);
+      check('checks sequence unchanged after 3s churn', stability.checks === 'double-green,double-green,question,green-gray,double-gray,question,question,double-green,question,double-green,green-gray,question,green-gray,double-gray', stability.checks);
       await ctx.close();
     }
     {
@@ -709,10 +709,10 @@ async function newPage(browser, scheme) {
       await page.waitForTimeout(500);
       const surfaceInfo = await page.evaluate(() => {
         const b = document.querySelectorAll('.mail-view-own-badge')[3];
-        const pth = b ? b.querySelector('svg.mail-view-own-check path') : null;
+        const pth = b ? b.querySelector('svg.mail-view-own-check .mv-check-muted') : null;
         return b ? (b.classList.contains('mv-force-light') ? 'light ' : 'unforced ') + (pth ? getComputedStyle(pth).fill : 'nofill') + ' / ' + b.dataset.checks : 'missing';
       });
-      check('badges follow light Gmail surface under dark OS scheme', surfaceInfo === 'light rgb(93, 93, 93) / single-gray', surfaceInfo);
+      check('badges follow light Gmail surface under dark OS scheme', surfaceInfo === 'light rgb(93, 93, 93) / green-gray', surfaceInfo);
       await page.screenshot({path: path.join(OUT, 'sent-surface-light-under-dark-os.png'), fullPage: true});
       await ctx.close();
     }

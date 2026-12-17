@@ -72,12 +72,12 @@ check('reminder time EDT', /11:04 AM EDT/.test(rem.text), rem.text);
 const remThreaded = emailFor({ kind: 'reminder48', subject: 'Report', recipients: '["bob@example.com"]', message_sent_at: '2026-07-15T15:04:00.000Z', rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('reminder threaded subject Re', remThreaded.subject === 'Re: Report', remThreaded.subject);
 check('reminder threaded headers', remThreaded.headers && remThreaded.headers['In-Reply-To'] === '<orig@mail.example.com>' && remThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(remThreaded.headers));
-check('reminder body says 48 hours', remThreaded.text.includes('not been opened after 48 hours'), remThreaded.text);
+check('reminder body heading and hours', remThreaded.text.startsWith('Your email has still not been opened.\n\n') && remThreaded.text.includes('Unopened for: 48 hours'), remThreaded.text);
 const remBlank = emailFor({ kind: 'reminder72', subject: '', recipients: '["sam@example.com"]', message_sent_at: '2026-01-15T15:04:00.000Z', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('blank reminder isolated subject', remBlank.subject.startsWith('Still unopened after 72 hours: (No subject) to sam@example.com [abcd1234]'), remBlank.subject);
 check('blank reminder no fabricated headers', !('headers' in remBlank), JSON.stringify(Object.keys(remBlank)));
 const clickBlankThreaded = emailFor({ kind: 'click', subject: '', recipients: '["sam@example.com"]', clicked_at: '2026-01-15T15:04:00.000Z', click_url: 'https://example.com/x', rfc_message_id: '<orig@mail.example.com>', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
-check('blank click threaded subject', clickBlankThreaded.subject === 'Re: (No subject)', clickBlankThreaded.subject);
+check('blank click threaded subject', clickBlankThreaded.subject === 'Re:', clickBlankThreaded.subject);
 check('blank click threaded headers', clickBlankThreaded.headers && clickBlankThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(clickBlankThreaded.headers));
 
 // Token comparison: exact matches pass, everything else fails closed.
