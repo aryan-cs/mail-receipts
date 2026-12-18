@@ -628,7 +628,10 @@ function renderServiceDetail(detailBody, detail) {
       const li = makeElement('li');
       li.append(makeElement('span', 'timeline-event', timelineLabel(entry)));
       const metaParts = [serviceDate(entry.at) || ''];
-      const context = [entry.location, entry.platform].filter(value => typeof value === 'string' && value.trim()).join(' · ');
+      const platform = typeof entry.platform === 'string' ? entry.platform.trim() : '';
+      const device = typeof entry.device === 'string' ? entry.device.trim() : '';
+      const clientPart = platform && device ? `${platform} on ${device}` : (platform || device);
+      const context = [entry.location, clientPart, entry.network].filter(value => typeof value === 'string' && value.trim()).join(' · ');
       if (context) metaParts.push(context);
       li.append(makeElement('span', 'timeline-time', metaParts.filter(Boolean).join(' · ')));
       if (entry.type === 'clicked' && typeof entry.url === 'string' && entry.url) {

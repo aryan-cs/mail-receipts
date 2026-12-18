@@ -1065,7 +1065,10 @@ tr:hover .mail-view-own-cell .mail-view-own-badge[data-checks="question"] svg{op
         const item = ownEl("li");
         item.append(ownEl("span", "", ownTimelineLabel(entry)));
         const metaParts = [ownModalDate(entry.at)];
-        const context = [entry.location, entry.platform].filter(value => typeof value === "string" && value.trim()).join(" · ");
+        const platform = typeof entry.platform === "string" ? entry.platform.trim() : "";
+        const device = typeof entry.device === "string" ? entry.device.trim() : "";
+        const clientPart = platform && device ? `${platform} on ${device}` : (platform || device);
+        const context = [entry.location, clientPart, entry.network].filter(value => typeof value === "string" && value.trim()).join(" · ");
         if (context) metaParts.push(context);
         item.append(ownEl("span", "mail-view-own-time", metaParts.filter(Boolean).join(" · ")));
         if (entry.type === "clicked" && typeof entry.url === "string" && entry.url) {

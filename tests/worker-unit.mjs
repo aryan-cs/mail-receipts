@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, tokenEquals, isSelfViewRequest, getSettings, parseClientPlatform, extractRequestLocation } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, tokenEquals, isSelfViewRequest, getSettings, parseClientPlatform, parseClientDevice, extractRequestLocation, extractRequestNetwork, formatElapsed } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -72,7 +72,7 @@ check('reminder time EDT', /11:04 AM EDT/.test(rem.text), rem.text);
 const remThreaded = emailFor({ kind: 'reminder48', subject: 'Report', recipients: '["bob@example.com"]', message_sent_at: '2026-07-15T15:04:00.000Z', rfc_message_id: '<orig@mail.example.com>', message_id: '11111111-2222-4333-8444-555555555555' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('reminder threaded subject Re', remThreaded.subject === 'Re: Report', remThreaded.subject);
 check('reminder threaded headers', remThreaded.headers && remThreaded.headers['In-Reply-To'] === '<orig@mail.example.com>' && remThreaded.headers.References === '<orig@mail.example.com>', JSON.stringify(remThreaded.headers));
-check('reminder body heading and hours', remThreaded.text.startsWith('Your email has still not been opened.\n\n') && remThreaded.text.includes('Unopened for: 48 hours'), remThreaded.text);
+check('reminder body heading and hours', remThreaded.text.startsWith('Your email has still not been opened.\n\n') && remThreaded.text.includes('Sent:\n- 48 hours ago\n  - Jul 15, 2026, 11:04 AM EDT'), remThreaded.text);
 const remBlank = emailFor({ kind: 'reminder72', subject: '', recipients: '["sam@example.com"]', message_sent_at: '2026-01-15T15:04:00.000Z', message_id: 'abcd1234-0000-4000-8000-000000000000' }, { locale: 'en-US', timezone: 'America/New_York' });
 check('blank reminder isolated subject', remBlank.subject.startsWith('Still unopened after 72 hours: (No subject) to sam@example.com [abcd1234]'), remBlank.subject);
 check('blank reminder no fabricated headers', !('headers' in remBlank), JSON.stringify(Object.keys(remBlank)));
@@ -109,46 +109,93 @@ check('settings string reads through', stored.timezone === 'Europe/London' && st
 const fallback = await getSettings({ DB: { prepare: () => { throw new Error('no table'); } } });
 check('settings DB failure falls back to defaults', fallback.globalTrackingEnabled === true && fallback.autoTrackEnabled === true && fallback.timezone === '' && fallback.locale === '', JSON.stringify(fallback));
 
-// Multi-recipient open & click wording with location + platform
+// Multi-recipient open, click, new-viewer, and re-open wording with location + platform + device + network
 check('platform Outlook parsed', parseClientPlatform('Microsoft Office/16.0 (Windows NT 10.0; Microsoft Outlook 16.0.14326; Pro)') === 'Outlook');
 check('platform Gmail proxy parsed', parseClientPlatform('Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)') === 'Gmail');
+check('device iPhone parsed', parseClientDevice('Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) Outlook') === 'iPhone');
+check('device skips Gmail proxy', parseClientDevice('Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)') === null);
 check('location skips Gmail proxy', extractRequestLocation({ cf: { region: 'Iowa', city: 'Council Bluffs', country: 'US' } }, 'GoogleImageProxy', false) === null);
-check('location reads region for Outlook', extractRequestLocation({ cf: { region: 'Arizona', city: 'Phoenix', country: 'US' } }, 'Microsoft Outlook 16.0', false) === 'Arizona');
-check('location reads region on click even with proxy UA', extractRequestLocation({ cf: { region: 'Illinois', city: 'Urbana', country: 'US' } }, 'Chrome/131.0', true) === 'Illinois');
+check('location formats City, Region for Outlook', extractRequestLocation({ cf: { region: 'Arizona', city: 'Phoenix', country: 'US' } }, 'Microsoft Outlook 16.0', false) === 'Phoenix, Arizona');
+check('location formats City, Region on click', extractRequestLocation({ cf: { region: 'Illinois', city: 'Urbana', country: 'US' } }, 'Chrome/131.0', true) === 'Urbana, Illinois');
+check('network reads non-proxy ASN', extractRequestNetwork({ cf: { asOrganization: 'AT&T Mobility' } }, 'Microsoft Outlook 16.0', false) === 'AT&T Mobility');
+check('network skips Google ASN on pixel', extractRequestNetwork({ cf: { asOrganization: 'Google LLC' } }, 'Mozilla/5.0', false) === null);
+check('elapsed 4 minutes', formatElapsed('2026-07-15T15:00:00.000Z', '2026-07-15T15:04:00.000Z') === '4 minutes after sending');
+check('elapsed 1h 37m', formatElapsed('2026-07-15T15:00:00.000Z', '2026-07-15T16:37:00.000Z') === '1 hour 37 minutes after sending');
+check('elapsed 2 days', formatElapsed('2026-07-15T15:00:00.000Z', '2026-07-17T15:05:00.000Z') === '2 days after sending');
+
 const multiOpen = emailFor({
   kind: 'open',
-  subject: 'Team update',
-  recipients: '["alice@example.com","bob@example.com"]',
+  subject: 'Coffee chat next week',
+  recipients: '["alex@company.com","jordan@company.com"]',
+  message_sent_at: '2026-07-15T15:00:00.000Z',
   first_open_at: '2026-07-15T15:04:00.000Z',
   open_events: [
-    { opened_at: '2026-07-15T15:04:00.000Z', location: 'Arizona', user_agent: 'Microsoft Outlook 16.0' },
-    { opened_at: '2026-07-15T15:10:00.000Z', location: null, user_agent: 'GoogleImageProxy' }
+    { opened_at: '2026-07-15T15:04:00.000Z', location: 'Phoenix, Arizona', user_agent: 'iPhone Outlook', device: 'iPhone', network: 'AT&T Mobility' },
+    { opened_at: '2026-07-15T15:10:00.000Z', location: null, user_agent: 'GoogleImageProxy', device: null, network: null }
   ],
   rfc_message_id: '<orig@mail.example.com>',
   message_id: '11111111-2222-4333-8444-555555555555'
 }, { locale: 'en-US', timezone: 'America/New_York' });
-check('multi-recipient open headline with location + platform', multiOpen.text.startsWith('Someone in Arizona opened your email in Outlook!\n\n'), multiOpen.text);
-check('multi-recipient open bullets include context', multiOpen.text.includes('(Arizona · Outlook)') && multiOpen.text.includes('(Gmail)'), multiOpen.text);
+check('multi-recipient open headline with location + platform + device', multiOpen.text.startsWith('Someone in Phoenix, Arizona opened your email in Outlook on their iPhone!\n\n'), multiOpen.text);
+check('multi-recipient open nested bullets', multiOpen.text.includes('- 4 minutes after sending\n  - Jul 15, 2026, 11:04 AM EDT\n  - Phoenix, Arizona\n  - Outlook on iPhone, AT&T Mobility') && multiOpen.text.includes('- 10 minutes after sending\n  - Jul 15, 2026, 11:10 AM EDT\n  - Gmail'), multiOpen.text);
+
 const multiOpenProxy = emailFor({
   kind: 'open',
-  subject: 'Team update',
-  recipients: '["alice@example.com","bob@example.com"]',
+  subject: 'Coffee chat next week',
+  recipients: '["alex@company.com","jordan@company.com"]',
+  message_sent_at: '2026-07-15T15:00:00.000Z',
   first_open_at: '2026-07-15T15:04:00.000Z',
   open_events: [{ opened_at: '2026-07-15T15:04:00.000Z', location: null, user_agent: 'GoogleImageProxy' }],
   message_id: '11111111-2222-4333-8444-555555555555'
 }, { locale: 'en-US', timezone: 'America/New_York' });
 check('multi-recipient open headline platform-only for Gmail proxy', multiOpenProxy.text.startsWith('Someone opened your email in Gmail!\n\n'), multiOpenProxy.text);
+
 const multiClick = emailFor({
   kind: 'click',
-  subject: 'Team update',
-  recipients: '["alice@example.com","bob@example.com"]',
+  subject: 'Coffee chat next week',
+  recipients: '["alex@company.com","jordan@company.com"]',
+  message_sent_at: '2026-07-15T14:58:00.000Z',
   clicked_at: '2026-07-15T15:04:00.000Z',
-  click_url: 'https://example.com/deck',
-  click_location: 'Arizona',
+  click_url: 'https://aryan-cs.github.io/availability/',
+  click_location: 'Urbana, Illinois',
   click_user_agent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Safari/605.1.15',
+  click_device: 'Mac',
+  click_network: 'University of Illinois',
   message_id: '11111111-2222-4333-8444-555555555555'
 }, { locale: 'en-US', timezone: 'America/New_York' });
-check('multi-recipient click headline with location + platform', multiClick.text.startsWith('Someone in Arizona clicked a link in your email in Safari!\n\n'), multiClick.text);
+check('multi-recipient click headline with location + platform + device', multiClick.text.startsWith('Someone in Urbana, Illinois clicked a link in your email in Safari on their Mac!\n\n'), multiClick.text);
+check('multi-recipient click nested bullets', multiClick.text.includes('Link: https://aryan-cs.github.io/availability/\nClicked:\n- 6 minutes after sending\n  - Jul 15, 2026, 11:04 AM EDT\n  - Urbana, Illinois\n  - Safari on Mac, University of Illinois'), multiClick.text);
+
+const newViewer = emailFor({
+  kind: 'open_new_viewer',
+  subject: 'Coffee chat next week',
+  recipients: '["alex@company.com","jordan@company.com"]',
+  message_sent_at: '2026-07-15T15:00:00.000Z',
+  open_events: [
+    { opened_at: '2026-07-15T15:04:00.000Z', location: 'Phoenix, Arizona', user_agent: 'iPhone Outlook', device: 'iPhone', network: 'AT&T Mobility' },
+    { opened_at: '2026-07-15T16:37:00.000Z', location: 'Chicago, Illinois', user_agent: 'Macintosh AppleMail', device: 'Mac', network: 'RCN' }
+  ],
+  rfc_message_id: '<orig@mail.example.com>',
+  message_id: '11111111-2222-4333-8444-555555555555'
+}, { locale: 'en-US', timezone: 'America/New_York' });
+check('new-viewer headline', newViewer.text.startsWith('Another person in Chicago, Illinois may have opened your email in Apple Mail on their Mac!\n\n'), newViewer.text);
+
+const reopen = emailFor({
+  kind: 'reopen',
+  subject: 'Internship follow-up',
+  recipients: '["recruiter@company.com"]',
+  message_sent_at: '2026-07-15T15:00:00.000Z',
+  open_count: 3,
+  open_events: [
+    { opened_at: '2026-07-15T15:05:00.000Z', location: null, user_agent: 'GoogleImageProxy' },
+    { opened_at: '2026-07-15T15:09:00.000Z', location: null, user_agent: 'GoogleImageProxy' },
+    { opened_at: '2026-07-17T15:05:00.000Z', location: 'New York, New York', user_agent: 'Macintosh Chrome/131.0', device: 'Mac', network: 'Verizon' }
+  ],
+  rfc_message_id: '<orig@mail.example.com>',
+  message_id: '11111111-2222-4333-8444-555555555555'
+}, { locale: 'en-US', timezone: 'America/New_York' });
+check('reopen headline 3rd time', reopen.text.startsWith('Your email was re-opened (3rd time)!\n\n'), reopen.text);
+check('reopen includes 2 days bullet', reopen.text.includes('- 2 days after sending\n  - Jul 17, 2026, 11:05 AM EDT\n  - New York, New York\n  - Chrome on Mac, Verizon'), reopen.text);
 
 console.log('UNIT RESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);

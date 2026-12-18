@@ -222,40 +222,145 @@ function isImageProxyUserAgent(userAgent) {
   return /GoogleImageProxy|YahooMailProxy/i.test(String(userAgent || ''));
 }
 
+function parseClientDevice(userAgent) {
+  const ua = String(userAgent || '').trim();
+  if (!ua || isImageProxyUserAgent(ua)) return null;
+  if (/\biPhone\b/i.test(ua)) return 'iPhone';
+  if (/\biPad\b/i.test(ua)) return 'iPad';
+  if (/\bAndroid\b/i.test(ua)) return 'Android';
+  if (/Macintosh|Mac OS X/i.test(ua)) return 'Mac';
+  if (/Windows/i.test(ua)) return 'Windows PC';
+  if (/\bLinux\b|\bCrOS\b/i.test(ua)) return 'Linux';
+  return null;
+}
+
 function extractRequestLocation(request, userAgent = '', skipProxyCheck = false) {
   if (!skipProxyCheck && isImageProxyUserAgent(userAgent)) return null;
   const cf = request?.cf;
   if (!cf || typeof cf !== 'object') return null;
-  for (const field of [cf.region, cf.city, cf.country]) {
-    if (typeof field === 'string' && field.trim()) return field.trim().slice(0, 80);
-  }
+  const city = typeof cf.city === 'string' ? cf.city.trim() : '';
+  const region = typeof cf.region === 'string' ? cf.region.trim() : '';
+  const country = typeof cf.country === 'string' ? cf.country.trim() : '';
+  if (city && region && city.toLowerCase() !== region.toLowerCase()) return `${city}, ${region}`.slice(0, 100);
+  if (region) return region.slice(0, 80);
+  if (city) return city.slice(0, 80);
+  if (country) return country.slice(0, 80);
   return null;
 }
 
-function formatMultiRecipientHeadline(action, location, platform) {
-  const where = location ? ` in ${location}` : '';
-  const client = platform ? ` in ${platform}` : '';
-  return `Someone${where} ${action}${client}!`;
+const PROXY_ASN_RE = /\b(google|cloudflare|fastly|akamai|amazon|aws|yahoo|oath|verizon media)\b/i;
+function extractRequestNetwork(request, userAgent = '', skipProxyCheck = false) {
+  if (!skipProxyCheck && isImageProxyUserAgent(userAgent)) return null;
+  const org = typeof request?.cf?.asOrganization === 'string' ? request.cf.asOrganization.trim() : '';
+  if (!org) return null;
+  if (!skipProxyCheck && PROXY_ASN_RE.test(org)) return null;
+  return org.slice(0, 80);
 }
 
-async function recordOpen(env, id, userAgent = null, location = null) {
+function formatOrdinal(n) {
+  const num = Number(n);
+  if (!Number.isFinite(num) || num < 1) return String(n);
+  const mod100 = num % 100;
+  if (mod100 >= 11 && mod100 <= 13) return `${num}th`;
+  switch (num % 10) {
+    case 1: return `${num}st`;
+    case 2: return `${num}nd`;
+    case 3: return `${num}rd`;
+    default: return `${num}th`;
+  }
+}
+
+function formatElapsed(fromIso, toIso) {
+  if (!fromIso || !toIso) return null;
+  const start = Date.parse(fromIso);
+  const end = Date.parse(toIso);
+  if (!Number.isFinite(start) || !Number.isFinite(end)) return null;
+  const diffSec = Math.max(0, Math.round((end - start) / 1000));
+  if (diffSec < 60) return 'just after sending';
+  const totalMin = Math.floor(diffSec / 60);
+  if (totalMin < 60) return `${totalMin} ${totalMin === 1 ? 'minute' : 'minutes'} after sending`;
+  const totalHours = Math.floor(totalMin / 60);
+  const remMin = totalMin % 60;
+  if (totalHours < 24) {
+    const hPart = `${totalHours} ${totalHours === 1 ? 'hour' : 'hours'}`;
+    if (!remMin) return `${hPart} after sending`;
+    return `${hPart} ${remMin} ${remMin === 1 ? 'minute' : 'minutes'} after sending`;
+  }
+  const days = Math.floor(totalHours / 24);
+  return `${days} ${days === 1 ? 'day' : 'days'} after sending`;
+}
+
+function formatClientDetailLine(platform, device, network) {
+  const clientPart = platform && device
+    ? `${platform} on ${device}`
+    : (platform || device || '');
+  return [clientPart, network].filter(Boolean).join(', ');
+}
+
+function formatEventBlock(ev, sentAt, settings) {
+  const formattedTime = formatLocalTime(ev.at, settings);
+  if (!formattedTime) return '';
+  const elapsed = formatElapsed(sentAt, ev.at);
+  const clientLine = formatClientDetailLine(ev.platform, ev.device, ev.network);
+  const subLines = [];
+  if (elapsed) {
+    subLines.push(`  - ${formattedTime}`);
+    if (ev.location) subLines.push(`  - ${ev.location}`);
+    if (clientLine) subLines.push(`  - ${clientLine}`);
+    return [`- ${elapsed}`, ...subLines].join('\n');
+  }
+  if (ev.location) subLines.push(`  - ${ev.location}`);
+  if (clientLine) subLines.push(`  - ${clientLine}`);
+  return [`- ${formattedTime}`, ...subLines].join('\n');
+}
+
+function formatPersonHeadline(subject, action, location, platform, device) {
+  const where = location ? ` in ${location}` : '';
+  const client = platform ? ` in ${platform}` : '';
+  const onDevice = device ? ` on their ${device}` : '';
+  return `${subject}${where} ${action}${client}${onDevice}!`;
+}
+
+function viewerSignature(location, platform, device) {
+  const parts = [
+    String(location || '').trim().toLowerCase(),
+    String(platform || '').trim().toLowerCase(),
+    String(device || '').trim().toLowerCase()
+  ];
+  return parts.some(Boolean) ? parts.join('|') : null;
+}
+
+async function recordOpen(env, id, userAgent = null, location = null, device = null, network = null) {
   // Guard before the batch: a pre-send or pre-schedule fetch must not count,
   // and it must not cancel the pending reminders either. The batch below is
   // time-gated for the count, but its cancellation statement is not, so an
   // early return here is what keeps future reminders alive. This mirrors
   // the guard in recordClick.
+  let previousLastOpenAt = null;
+  let previousSignatures = new Set();
   try {
-    const guardRow = await env.DB.prepare('SELECT sent_at FROM messages WHERE id = ?').bind(id).first();
+    const guardRow = await env.DB.prepare('SELECT sent_at, last_open_at, open_count FROM messages WHERE id = ?').bind(id).first();
     if (!guardRow?.sent_at || Date.parse(guardRow.sent_at) > Date.now()) return;
+    previousLastOpenAt = guardRow.last_open_at || null;
+    if (Number(guardRow.open_count || 0) >= 1) {
+      try {
+        const prev = await env.DB.prepare('SELECT user_agent, location, device FROM open_events WHERE message_id = ?').bind(id).all();
+        for (const p of prev.results || []) {
+          const sig = viewerSignature(p.location, parseClientPlatform(p.user_agent), p.device || parseClientDevice(p.user_agent));
+          if (sig) previousSignatures.add(sig);
+        }
+      } catch { /* Best-effort prior viewer lookup. */ }
+    }
   } catch (error) { console.error('Open guard lookup failed', error); return; }
   const stamp = now();
+  const resolvedDevice = device || parseClientDevice(userAgent);
   const results = await env.DB.batch([
     env.DB.prepare(`UPDATE messages SET
       first_open_at = COALESCE(first_open_at, ?), last_open_at = ?, open_count = open_count + 1
       WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING *`).bind(stamp, stamp, id),
-    env.DB.prepare(`INSERT INTO open_events (id, message_id, opened_at, user_agent, location)
-      SELECT ?, id, ?, ?, ? FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
-      .bind(crypto.randomUUID(), stamp, userAgent, location, id),
+    env.DB.prepare(`INSERT INTO open_events (id, message_id, opened_at, user_agent, location, device, network)
+      SELECT ?, id, ?, ?, ?, ?, ? FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+      .bind(crypto.randomUUID(), stamp, userAgent, location, resolvedDevice, network, id),
     env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
       (id, message_id, kind, due_at, next_attempt_at)
       SELECT ?, id, 'open', first_open_at, first_open_at
@@ -265,10 +370,37 @@ async function recordOpen(env, id, userAgent = null, location = null) {
   ]);
   const row = results[0].results[0];
   if (!row) return;
+  const jobsToDeliver = [`open:${id}`];
+  if (row.open_count > 1) {
+    const currentSig = viewerSignature(location, parseClientPlatform(userAgent), resolvedDevice);
+    const isNewViewer = Boolean(currentSig && previousSignatures.size > 0 && !previousSignatures.has(currentSig));
+    const gapSincePrevMs = previousLastOpenAt ? (Date.parse(stamp) - Date.parse(previousLastOpenAt)) : 0;
+    const isLongGapReopen = Number.isFinite(gapSincePrevMs) && gapSincePrevMs >= 24 * 60 * 60_000;
+    try {
+      if (isNewViewer) {
+        const sigDigest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(currentSig));
+        const sigHex = Array.from(new Uint8Array(sigDigest), b => b.toString(16).padStart(2, '0')).join('').slice(0, 12);
+        const newViewerJobId = `open_new_viewer:${id}:${sigHex}`;
+        const existingCount = await env.DB.prepare(`SELECT COUNT(*) AS n FROM notification_jobs WHERE message_id = ? AND kind = 'open_new_viewer'`).bind(id).first();
+        if (Number(existingCount?.n || 0) < 5) {
+          await env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
+            (id, message_id, kind, due_at, next_attempt_at) VALUES (?, ?, 'open_new_viewer', ?, ?)`)
+            .bind(newViewerJobId, id, stamp, stamp).run();
+          jobsToDeliver.push(newViewerJobId);
+        }
+      } else if (row.open_count === 3 || isLongGapReopen) {
+        const reopenJobId = row.open_count === 3 ? `reopen:${id}:3` : `reopen:${id}:gap:${stamp.slice(0, 10)}`;
+        await env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
+          (id, message_id, kind, due_at, next_attempt_at) VALUES (?, ?, 'reopen', ?, ?)`)
+          .bind(reopenJobId, id, stamp, stamp).run();
+        jobsToDeliver.push(reopenJobId);
+      }
+    } catch (error) { console.error('Secondary open alert scheduling failed', error); }
+  }
   const event = { type: 'open', id, subject: row.subject,
     first: row.open_count === 1, firstOpenAt: row.first_open_at,
     lastOpenAt: row.last_open_at, openCount: row.open_count };
-  await Promise.allSettled([broadcast(env, event), deliverDue(env, `open:${id}`)]);
+  await Promise.allSettled([broadcast(env, event), ...jobsToDeliver.map(jobId => deliverDue(env, jobId))]);
 }
 
 async function recordClick(env, link, request) {
@@ -283,12 +415,14 @@ async function recordClick(env, link, request) {
   const clickId = crypto.randomUUID();
   const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
   const location = extractRequestLocation(request, userAgent, true);
+  const device = parseClientDevice(userAgent);
+  const network = extractRequestNetwork(request, userAgent, true);
   const ipHash = await hashIp(request);
   const clickJobId = `click:${link.message_id}:${link.id}`;
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash, location)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
-      .bind(clickId, link.message_id, link.id, link.url, stamp, userAgent, ipHash, location),
+    env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash, location, device, network)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(clickId, link.message_id, link.id, link.url, stamp, userAgent, ipHash, location, device, network),
     env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
       (id, message_id, kind, due_at, next_attempt_at)
       SELECT ?, id, 'click', ?, ?
@@ -373,12 +507,14 @@ function emailFor(job, settings = {}) {
   function decorate(message) {
     return headers ? { ...message, headers } : message;
   }
-  if (job.kind === 'open') {
+  if (job.kind === 'open' || job.kind === 'open_new_viewer' || job.kind === 'reopen') {
     const rawEvents = Array.isArray(job.open_events) && job.open_events.length
       ? job.open_events.map(ev => ({
           at: String(ev?.opened_at || ev?.at || '').trim(),
           location: typeof ev?.location === 'string' && ev.location.trim() ? ev.location.trim() : null,
-          platform: typeof ev?.platform === 'string' && ev.platform.trim() ? ev.platform.trim() : parseClientPlatform(ev?.user_agent || '')
+          platform: typeof ev?.platform === 'string' && ev.platform.trim() ? ev.platform.trim() : parseClientPlatform(ev?.user_agent || ''),
+          device: typeof ev?.device === 'string' && ev.device.trim() ? ev.device.trim() : parseClientDevice(ev?.user_agent || ''),
+          network: typeof ev?.network === 'string' && ev.network.trim() ? ev.network.trim() : null
         })).filter(ev => ev.at)
       : (() => {
           let openedAt = [];
@@ -388,50 +524,70 @@ function emailFor(job, settings = {}) {
           }
           openedAt = openedAt.map(value => String(value || '').trim()).filter(Boolean);
           if (!openedAt.length && job.first_open_at) openedAt = [job.first_open_at];
-          return openedAt.map(at => ({ at, location: null, platform: null }));
+          return openedAt.map(at => ({ at, location: null, platform: null, device: null, network: null }));
         })();
-    const lines = rawEvents
-      .map(ev => {
-        const formatted = formatLocalTime(ev.at, settings);
-        if (!formatted) return '';
-        const ctx = isMultiRecipient ? [ev.location, ev.platform].filter(Boolean).join(' · ') : '';
-        return ctx ? `- ${formatted} (${ctx})` : `- ${formatted}`;
-      })
+    const blocks = rawEvents
+      .map(ev => formatEventBlock(ev, job.message_sent_at, settings))
       .filter(Boolean);
-    if (!lines.length) lines.push(`- ${formatLocalTime(job.first_open_at || job.due_at, settings)}`);
-    const primary = rawEvents.find(ev => ev.location || ev.platform) || rawEvents[0] || {};
-    const headline = isMultiRecipient
-      ? formatMultiRecipientHeadline('opened your email', primary.location || null, primary.platform || null)
-      : 'Your email was read!';
+    if (!blocks.length) blocks.push(formatEventBlock({ at: job.first_open_at || job.due_at }, job.message_sent_at, settings) || `- ${formatLocalTime(job.first_open_at || job.due_at, settings)}`);
+    const latest = rawEvents[rawEvents.length - 1] || {};
+    const primary = rawEvents.find(ev => ev.location || ev.platform || ev.device) || rawEvents[0] || {};
+    let headline;
+    let prefix = 'Opened';
+    if (job.kind === 'open_new_viewer') {
+      prefix = 'Opened again';
+      headline = formatPersonHeadline('Another person', 'may have opened your email', latest.location || null, latest.platform || null, latest.device || null);
+    } else if (job.kind === 'reopen') {
+      prefix = 'Re-opened';
+      const count = Number(job.open_count || rawEvents.length || 0);
+      headline = count >= 2
+        ? `Your email was re-opened (${formatOrdinal(count)} time)!`
+        : 'Your email was re-opened!';
+    } else if (isMultiRecipient) {
+      headline = formatPersonHeadline('Someone', 'opened your email', primary.location || null, primary.platform || null, primary.device || null);
+    } else {
+      headline = 'Your email was read!';
+    }
     return decorate({
-      subject: mailSubject('Opened'),
+      subject: mailSubject(prefix),
       text: `${headline}
 
 Subject: ${displaySubject}
 To: ${recipients}
 Opened:
-${lines.join('\n')}
+${blocks.join('\n')}
 `
     });
   }
   if (job.kind === 'click') {
-    const when = formatLocalTime(job.clicked_at || job.due_at, settings);
     const urlLine = job.click_url ? `
 Link: ${job.click_url}` : '';
     const clickLocation = typeof job.click_location === 'string' && job.click_location.trim() ? job.click_location.trim() : null;
     const clickPlatform = typeof job.click_platform === 'string' && job.click_platform.trim()
       ? job.click_platform.trim()
       : parseClientPlatform(job.click_user_agent || '');
+    const clickDevice = typeof job.click_device === 'string' && job.click_device.trim()
+      ? job.click_device.trim()
+      : parseClientDevice(job.click_user_agent || '');
+    const clickNetwork = typeof job.click_network === 'string' && job.click_network.trim() ? job.click_network.trim() : null;
     const headline = isMultiRecipient
-      ? formatMultiRecipientHeadline('clicked a link in your email', clickLocation, clickPlatform)
-      : 'A tracked link in your email was clicked.';
+      ? formatPersonHeadline('Someone', 'clicked a link in your email', clickLocation, clickPlatform, clickDevice)
+      : 'A tracked link in your email was clicked!';
+    const clickBlock = formatEventBlock({
+      at: job.clicked_at || job.due_at,
+      location: clickLocation,
+      platform: clickPlatform,
+      device: clickDevice,
+      network: clickNetwork
+    }, job.message_sent_at, settings);
     return decorate({
       subject: mailSubject('Link clicked'),
       text: `${headline}
 
 Subject: ${displaySubject}
-To: ${recipients}
-Clicked: ${when}${urlLine}
+To: ${recipients}${urlLine}
+Clicked:
+${clickBlock}
 `
     });
   }
@@ -439,7 +595,7 @@ Clicked: ${when}${urlLine}
   const when = formatLocalTime(job.message_sent_at, settings);
   return decorate({
     subject: mailSubject(`Still unopened after ${hours} hours`),
-    text: `Your email has still not been opened.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nSent: ${when}\nUnopened for: ${hours} hours\n`
+    text: `Your email has still not been opened.\n\nSubject: ${displaySubject}\nTo: ${recipients}\nSent:\n- ${hours} hours ago\n  - ${when}\n`
   });
 }
 
@@ -510,13 +666,13 @@ async function deliverDue(env, onlyId = null) {
       AND next_attempt_at <= ?`).bind(lease, stamp, candidate.id, stamp, stamp).run();
     if (!claim.meta.changes) continue;
     const job = await env.DB.prepare(`SELECT j.*, m.subject, m.recipients, m.rfc_message_id AS rfc_message_id,
-      m.sent_at AS message_sent_at, m.first_open_at,
+      m.sent_at AS message_sent_at, m.first_open_at, m.open_count,
       (SELECT COUNT(*) FROM clicks c WHERE c.message_id = j.message_id) AS click_count
       FROM notification_jobs j
       JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(candidate.id).first();
-    if (job && job.kind === 'open') {
+    if (job && (job.kind === 'open' || job.kind === 'open_new_viewer' || job.kind === 'reopen')) {
       try {
-        const opened = await env.DB.prepare('SELECT opened_at, user_agent, location FROM open_events WHERE message_id = ? ORDER BY opened_at')
+        const opened = await env.DB.prepare('SELECT opened_at, user_agent, location, device, network FROM open_events WHERE message_id = ? ORDER BY opened_at')
           .bind(job.message_id).all();
         job.open_events = (opened.results || []).filter(row => row && row.opened_at);
         job.opened_at_list = job.open_events.map(row => row.opened_at);
@@ -530,15 +686,17 @@ async function deliverDue(env, onlyId = null) {
         const idParts = String(job.id || '').split(':');
         const jobLinkId = idParts.length >= 3 ? idParts.slice(2).join(':') : null;
         const matchedClick = jobLinkId
-          ? await env.DB.prepare('SELECT url, clicked_at, user_agent, location FROM clicks WHERE message_id = ? AND link_id = ? ORDER BY clicked_at ASC LIMIT 1')
+          ? await env.DB.prepare('SELECT url, clicked_at, user_agent, location, device, network FROM clicks WHERE message_id = ? AND link_id = ? ORDER BY clicked_at ASC LIMIT 1')
               .bind(job.message_id, jobLinkId).first()
-          : await env.DB.prepare('SELECT url, clicked_at, user_agent, location FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
+          : await env.DB.prepare('SELECT url, clicked_at, user_agent, location, device, network FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
               .bind(job.message_id).first();
         if (matchedClick) {
           job.click_url = matchedClick.url;
           job.clicked_at = matchedClick.clicked_at;
           job.click_user_agent = matchedClick.user_agent || null;
           job.click_location = matchedClick.location || null;
+          job.click_device = matchedClick.device || null;
+          job.click_network = matchedClick.network || null;
         }
       } catch { /* The click time in due_at still formats correctly. */ }
     }
@@ -668,7 +826,9 @@ export default {
           const selfAddressed = isSelfAddressed(env, row?.recipients);
           const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
           const location = extractRequestLocation(request, userAgent, false);
-          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request) && !selfAddressed) ctx.waitUntil(recordOpen(env, id, userAgent, location).catch(error => console.error('Open processing failed', error)));
+          const device = parseClientDevice(userAgent);
+          const network = extractRequestNetwork(request, userAgent, false);
+          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request) && !selfAddressed) ctx.waitUntil(recordOpen(env, id, userAgent, location, device, network).catch(error => console.error('Open processing failed', error)));
         } catch (error) { console.error('Pixel lookup failed', error); }
       }
       return pixel();
@@ -866,14 +1026,20 @@ export default {
         env.DB.prepare(`SELECT l.*, (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id) AS click_count,
           (SELECT MAX(c2.clicked_at) FROM clicks c2 WHERE c2.link_id = l.id) AS last_clicked_at
           FROM links l WHERE l.message_id = ? ORDER BY l.rowid`).bind(id).all(),
-        env.DB.prepare('SELECT opened_at, user_agent, location FROM open_events WHERE message_id = ? ORDER BY opened_at').bind(id).all()
+        env.DB.prepare('SELECT opened_at, user_agent, location, device, network FROM open_events WHERE message_id = ? ORDER BY opened_at').bind(id).all()
       ]);
       const base = readable(row);
-      const clicks = clickRows.results.map(c => ({
-        id: c.id, linkId: c.link_id, url: c.url, clickedAt: c.clicked_at,
-        ...(c.location ? { location: c.location } : {}),
-        ...(parseClientPlatform(c.user_agent) ? { platform: parseClientPlatform(c.user_agent) } : {})
-      }));
+      const clicks = clickRows.results.map(c => {
+        const platform = parseClientPlatform(c.user_agent);
+        const device = c.device || parseClientDevice(c.user_agent);
+        return {
+          id: c.id, linkId: c.link_id, url: c.url, clickedAt: c.clicked_at,
+          ...(c.location ? { location: c.location } : {}),
+          ...(platform ? { platform } : {}),
+          ...(device ? { device } : {}),
+          ...(c.network ? { network: c.network } : {})
+        };
+      });
       const links = linkRows.results.map(l => ({
         id: l.id, url: l.url, clickCount: Number(l.click_count || 0), lastClickedAt: l.last_clicked_at
       }));
@@ -883,11 +1049,14 @@ export default {
       if (openRows.results.length) {
         for (const open of openRows.results) {
           const platform = parseClientPlatform(open.user_agent);
+          const device = open.device || parseClientDevice(open.user_agent);
           timeline.push({
             type: 'opened',
             at: open.opened_at,
             ...(open.location ? { location: open.location } : {}),
-            ...(platform ? { platform } : {})
+            ...(platform ? { platform } : {}),
+            ...(device ? { device } : {}),
+            ...(open.network ? { network: open.network } : {})
           });
         }
       } else {
@@ -904,7 +1073,9 @@ export default {
           linkId: click.linkId,
           clickId: click.id,
           ...(click.location ? { location: click.location } : {}),
-          ...(click.platform ? { platform: click.platform } : {})
+          ...(click.platform ? { platform: click.platform } : {}),
+          ...(click.device ? { device: click.device } : {}),
+          ...(click.network ? { network: click.network } : {})
         });
       }
       timeline.sort((a, b) => String(a.at).localeCompare(String(b.at)));
@@ -947,4 +1118,4 @@ export default {
   }
 };
 
-export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, parseClientPlatform, extractRequestLocation };
+export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, parseClientPlatform, parseClientDevice, extractRequestLocation, extractRequestNetwork, formatElapsed };
