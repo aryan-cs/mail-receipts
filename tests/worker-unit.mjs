@@ -3,7 +3,7 @@
 // Covers formatLocalTime (locale + IANA zone), RFC Message-ID normalization,
 // and threaded versus isolated alert subjects for open, click, and reminder mail.
 
-import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, tokenEquals, isSelfViewRequest, getSettings } from '../worker/src/index.js';
+import { formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, emailFor, resendFromAddress, tokenEquals, isSelfViewRequest, getSettings, parseClientPlatform, extractRequestLocation } from '../worker/src/index.js';
 let pass = 0, fail = 0;
 function check(name, cond, extra = '') {
   if (cond) { pass++; console.log('PASS ' + name); }
@@ -108,6 +108,47 @@ check('settings string false reads disabled', stored.globalTrackingEnabled === f
 check('settings string reads through', stored.timezone === 'Europe/London' && stored.linkTrackingEnabled === true, JSON.stringify(stored));
 const fallback = await getSettings({ DB: { prepare: () => { throw new Error('no table'); } } });
 check('settings DB failure falls back to defaults', fallback.globalTrackingEnabled === true && fallback.autoTrackEnabled === true && fallback.timezone === '' && fallback.locale === '', JSON.stringify(fallback));
+
+// Multi-recipient open & click wording with location + platform
+check('platform Outlook parsed', parseClientPlatform('Microsoft Office/16.0 (Windows NT 10.0; Microsoft Outlook 16.0.14326; Pro)') === 'Outlook');
+check('platform Gmail proxy parsed', parseClientPlatform('Mozilla/5.0 (Windows NT 5.1; rv:11.0) Gecko Firefox/11.0 (via ggpht.com GoogleImageProxy)') === 'Gmail');
+check('location skips Gmail proxy', extractRequestLocation({ cf: { region: 'Iowa', city: 'Council Bluffs', country: 'US' } }, 'GoogleImageProxy', false) === null);
+check('location reads region for Outlook', extractRequestLocation({ cf: { region: 'Arizona', city: 'Phoenix', country: 'US' } }, 'Microsoft Outlook 16.0', false) === 'Arizona');
+check('location reads region on click even with proxy UA', extractRequestLocation({ cf: { region: 'Illinois', city: 'Urbana', country: 'US' } }, 'Chrome/131.0', true) === 'Illinois');
+const multiOpen = emailFor({
+  kind: 'open',
+  subject: 'Team update',
+  recipients: '["alice@example.com","bob@example.com"]',
+  first_open_at: '2026-07-15T15:04:00.000Z',
+  open_events: [
+    { opened_at: '2026-07-15T15:04:00.000Z', location: 'Arizona', user_agent: 'Microsoft Outlook 16.0' },
+    { opened_at: '2026-07-15T15:10:00.000Z', location: null, user_agent: 'GoogleImageProxy' }
+  ],
+  rfc_message_id: '<orig@mail.example.com>',
+  message_id: '11111111-2222-4333-8444-555555555555'
+}, { locale: 'en-US', timezone: 'America/New_York' });
+check('multi-recipient open headline with location + platform', multiOpen.text.startsWith('Someone in Arizona opened your email in Outlook!\n\n'), multiOpen.text);
+check('multi-recipient open bullets include context', multiOpen.text.includes('(Arizona · Outlook)') && multiOpen.text.includes('(Gmail)'), multiOpen.text);
+const multiOpenProxy = emailFor({
+  kind: 'open',
+  subject: 'Team update',
+  recipients: '["alice@example.com","bob@example.com"]',
+  first_open_at: '2026-07-15T15:04:00.000Z',
+  open_events: [{ opened_at: '2026-07-15T15:04:00.000Z', location: null, user_agent: 'GoogleImageProxy' }],
+  message_id: '11111111-2222-4333-8444-555555555555'
+}, { locale: 'en-US', timezone: 'America/New_York' });
+check('multi-recipient open headline platform-only for Gmail proxy', multiOpenProxy.text.startsWith('Someone opened your email in Gmail!\n\n'), multiOpenProxy.text);
+const multiClick = emailFor({
+  kind: 'click',
+  subject: 'Team update',
+  recipients: '["alice@example.com","bob@example.com"]',
+  clicked_at: '2026-07-15T15:04:00.000Z',
+  click_url: 'https://example.com/deck',
+  click_location: 'Arizona',
+  click_user_agent: 'Mozilla/5.0 (Macintosh) AppleWebKit/605.1.15 Safari/605.1.15',
+  message_id: '11111111-2222-4333-8444-555555555555'
+}, { locale: 'en-US', timezone: 'America/New_York' });
+check('multi-recipient click headline with location + platform', multiClick.text.startsWith('Someone in Arizona clicked a link in your email in Safari!\n\n'), multiClick.text);
 
 console.log('UNIT RESULT pass=' + pass + ' fail=' + fail);
 process.exit(fail ? 1 : 0);

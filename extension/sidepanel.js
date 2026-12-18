@@ -627,7 +627,10 @@ function renderServiceDetail(detailBody, detail) {
     for (const entry of detail.timeline) {
       const li = makeElement('li');
       li.append(makeElement('span', 'timeline-event', timelineLabel(entry)));
-      li.append(makeElement('span', 'timeline-time', serviceDate(entry.at) || ''));
+      const metaParts = [serviceDate(entry.at) || ''];
+      const context = [entry.location, entry.platform].filter(value => typeof value === 'string' && value.trim()).join(' · ');
+      if (context) metaParts.push(context);
+      li.append(makeElement('span', 'timeline-time', metaParts.filter(Boolean).join(' · ')));
       if (entry.type === 'clicked' && typeof entry.url === 'string' && entry.url) {
         const urlEl = makeElement('span', 'timeline-url', entry.url);
         urlEl.title = entry.url;

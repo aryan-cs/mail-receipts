@@ -199,7 +199,46 @@ async function broadcast(env, event) {
   });
 }
 
-async function recordOpen(env, id, userAgent = null) {
+function parseClientPlatform(userAgent) {
+  const ua = String(userAgent || '').trim();
+  if (!ua) return null;
+  if (/GoogleImageProxy/i.test(ua)) return 'Gmail';
+  if (/YahooMailProxy/i.test(ua)) return 'Yahoo Mail';
+  if (/Outlook|Microsoft Office|MSOffice|\bOWA\b/i.test(ua)) return 'Outlook';
+  if (/Thunderbird/i.test(ua)) return 'Thunderbird';
+  if (/Superhuman/i.test(ua)) return 'Superhuman';
+  if (/Spark/i.test(ua)) return 'Spark';
+  if (/AppleMail|AppleCoreMedia|\bMail\/\d/i.test(ua)) return 'Apple Mail';
+  if (/Edg(?:A|iOS)?\//i.test(ua)) return 'Edge';
+  if (/CriOS\/|Chrome\//i.test(ua)) return 'Chrome';
+  if (/FxiOS\/|Firefox\//i.test(ua)) return 'Firefox';
+  if (/Safari\//i.test(ua)) return 'Safari';
+  if (/iPhone|iPad|CFNetwork|Macintosh/i.test(ua)) return 'Apple Mail';
+  if (/Android/i.test(ua)) return 'Android';
+  return null;
+}
+
+function isImageProxyUserAgent(userAgent) {
+  return /GoogleImageProxy|YahooMailProxy/i.test(String(userAgent || ''));
+}
+
+function extractRequestLocation(request, userAgent = '', skipProxyCheck = false) {
+  if (!skipProxyCheck && isImageProxyUserAgent(userAgent)) return null;
+  const cf = request?.cf;
+  if (!cf || typeof cf !== 'object') return null;
+  for (const field of [cf.region, cf.city, cf.country]) {
+    if (typeof field === 'string' && field.trim()) return field.trim().slice(0, 80);
+  }
+  return null;
+}
+
+function formatMultiRecipientHeadline(action, location, platform) {
+  const where = location ? ` in ${location}` : '';
+  const client = platform ? ` in ${platform}` : '';
+  return `Someone${where} ${action}${client}!`;
+}
+
+async function recordOpen(env, id, userAgent = null, location = null) {
   // Guard before the batch: a pre-send or pre-schedule fetch must not count,
   // and it must not cancel the pending reminders either. The batch below is
   // time-gated for the count, but its cancellation statement is not, so an
@@ -214,9 +253,9 @@ async function recordOpen(env, id, userAgent = null) {
     env.DB.prepare(`UPDATE messages SET
       first_open_at = COALESCE(first_open_at, ?), last_open_at = ?, open_count = open_count + 1
       WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now') RETURNING *`).bind(stamp, stamp, id),
-    env.DB.prepare(`INSERT INTO open_events (id, message_id, opened_at, user_agent)
-      SELECT ?, id, ?, ? FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
-      .bind(crypto.randomUUID(), stamp, userAgent, id),
+    env.DB.prepare(`INSERT INTO open_events (id, message_id, opened_at, user_agent, location)
+      SELECT ?, id, ?, ?, ? FROM messages WHERE id = ? AND sent_at IS NOT NULL AND sent_at <= strftime('%Y-%m-%dT%H:%M:%fZ','now')`)
+      .bind(crypto.randomUUID(), stamp, userAgent, location, id),
     env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
       (id, message_id, kind, due_at, next_attempt_at)
       SELECT ?, id, 'open', first_open_at, first_open_at
@@ -243,12 +282,13 @@ async function recordClick(env, link, request) {
   } catch (error) { console.error('Click guard lookup failed', error); return null; }
   const clickId = crypto.randomUUID();
   const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
+  const location = extractRequestLocation(request, userAgent, true);
   const ipHash = await hashIp(request);
   const clickJobId = `click:${link.message_id}:${link.id}`;
   await env.DB.batch([
-    env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash)
-      VALUES (?, ?, ?, ?, ?, ?, ?)`)
-      .bind(clickId, link.message_id, link.id, link.url, stamp, userAgent, ipHash),
+    env.DB.prepare(`INSERT INTO clicks (id, message_id, link_id, url, clicked_at, user_agent, ip_hash, location)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)`)
+      .bind(clickId, link.message_id, link.id, link.url, stamp, userAgent, ipHash, location),
     env.DB.prepare(`INSERT OR IGNORE INTO notification_jobs
       (id, message_id, kind, due_at, next_attempt_at)
       SELECT ?, id, 'click', ?, ?
@@ -300,8 +340,18 @@ export function resendFromAddress(env = {}) {
 }
 
 function emailFor(job, settings = {}) {
+  let recipientList = [];
   let recipients = '';
-  try { recipients = JSON.parse(job.recipients).join(', '); } catch { recipients = String(job.recipients || ''); }
+  try {
+    const parsed = JSON.parse(job.recipients);
+    if (Array.isArray(parsed)) {
+      recipientList = parsed.map(x => String(x || '').trim()).filter(Boolean);
+      recipients = recipientList.join(', ');
+    } else {
+      recipients = String(job.recipients || '');
+    }
+  } catch { recipients = String(job.recipients || ''); }
+  const isMultiRecipient = recipientList.length > 1;
   const rawSubject = String(job.subject || '').trim();
   const displaySubject = rawSubject || '(No subject)';
   const shortId = job.message_id ? String(job.message_id).slice(0, 8) : '';
@@ -324,21 +374,38 @@ function emailFor(job, settings = {}) {
     return headers ? { ...message, headers } : message;
   }
   if (job.kind === 'open') {
-    let openedAt = [];
-    if (Array.isArray(job.opened_at_list)) openedAt = job.opened_at_list;
-    else if (typeof job.opened_at_list === 'string' && job.opened_at_list.trim()) {
-      try { openedAt = JSON.parse(job.opened_at_list); } catch { openedAt = [job.opened_at_list]; }
-    }
-    openedAt = openedAt.map(value => String(value || '').trim()).filter(Boolean);
-    if (!openedAt.length && job.first_open_at) openedAt = [job.first_open_at];
-    const lines = openedAt
-      .map(value => formatLocalTime(value, settings))
-      .filter(Boolean)
-      .map(value => `- ${value}`);
+    const rawEvents = Array.isArray(job.open_events) && job.open_events.length
+      ? job.open_events.map(ev => ({
+          at: String(ev?.opened_at || ev?.at || '').trim(),
+          location: typeof ev?.location === 'string' && ev.location.trim() ? ev.location.trim() : null,
+          platform: typeof ev?.platform === 'string' && ev.platform.trim() ? ev.platform.trim() : parseClientPlatform(ev?.user_agent || '')
+        })).filter(ev => ev.at)
+      : (() => {
+          let openedAt = [];
+          if (Array.isArray(job.opened_at_list)) openedAt = job.opened_at_list;
+          else if (typeof job.opened_at_list === 'string' && job.opened_at_list.trim()) {
+            try { openedAt = JSON.parse(job.opened_at_list); } catch { openedAt = [job.opened_at_list]; }
+          }
+          openedAt = openedAt.map(value => String(value || '').trim()).filter(Boolean);
+          if (!openedAt.length && job.first_open_at) openedAt = [job.first_open_at];
+          return openedAt.map(at => ({ at, location: null, platform: null }));
+        })();
+    const lines = rawEvents
+      .map(ev => {
+        const formatted = formatLocalTime(ev.at, settings);
+        if (!formatted) return '';
+        const ctx = isMultiRecipient ? [ev.location, ev.platform].filter(Boolean).join(' · ') : '';
+        return ctx ? `- ${formatted} (${ctx})` : `- ${formatted}`;
+      })
+      .filter(Boolean);
     if (!lines.length) lines.push(`- ${formatLocalTime(job.first_open_at || job.due_at, settings)}`);
+    const primary = rawEvents.find(ev => ev.location || ev.platform) || rawEvents[0] || {};
+    const headline = isMultiRecipient
+      ? formatMultiRecipientHeadline('opened your email', primary.location || null, primary.platform || null)
+      : 'Your email was read!';
     return decorate({
       subject: mailSubject('Opened'),
-      text: `Your email was read!
+      text: `${headline}
 
 Subject: ${displaySubject}
 To: ${recipients}
@@ -351,9 +418,16 @@ ${lines.join('\n')}
     const when = formatLocalTime(job.clicked_at || job.due_at, settings);
     const urlLine = job.click_url ? `
 Link: ${job.click_url}` : '';
+    const clickLocation = typeof job.click_location === 'string' && job.click_location.trim() ? job.click_location.trim() : null;
+    const clickPlatform = typeof job.click_platform === 'string' && job.click_platform.trim()
+      ? job.click_platform.trim()
+      : parseClientPlatform(job.click_user_agent || '');
+    const headline = isMultiRecipient
+      ? formatMultiRecipientHeadline('clicked a link in your email', clickLocation, clickPlatform)
+      : 'A tracked link in your email was clicked.';
     return decorate({
       subject: mailSubject('Link clicked'),
-      text: `A tracked link in your email was clicked.
+      text: `${headline}
 
 Subject: ${displaySubject}
 To: ${recipients}
@@ -442,10 +516,12 @@ async function deliverDue(env, onlyId = null) {
       JOIN messages m ON m.id = j.message_id WHERE j.id = ?`).bind(candidate.id).first();
     if (job && job.kind === 'open') {
       try {
-        const opened = await env.DB.prepare('SELECT opened_at FROM open_events WHERE message_id = ? ORDER BY opened_at')
+        const opened = await env.DB.prepare('SELECT opened_at, user_agent, location FROM open_events WHERE message_id = ? ORDER BY opened_at')
           .bind(job.message_id).all();
-        job.opened_at_list = (opened.results || []).map(row => row.opened_at).filter(Boolean);
+        job.open_events = (opened.results || []).filter(row => row && row.opened_at);
+        job.opened_at_list = job.open_events.map(row => row.opened_at);
       } catch {
+        job.open_events = [];
         job.opened_at_list = job.first_open_at ? [job.first_open_at] : [];
       }
     }
@@ -454,11 +530,16 @@ async function deliverDue(env, onlyId = null) {
         const idParts = String(job.id || '').split(':');
         const jobLinkId = idParts.length >= 3 ? idParts.slice(2).join(':') : null;
         const matchedClick = jobLinkId
-          ? await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? AND link_id = ? ORDER BY clicked_at ASC LIMIT 1')
+          ? await env.DB.prepare('SELECT url, clicked_at, user_agent, location FROM clicks WHERE message_id = ? AND link_id = ? ORDER BY clicked_at ASC LIMIT 1')
               .bind(job.message_id, jobLinkId).first()
-          : await env.DB.prepare('SELECT url, clicked_at FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
+          : await env.DB.prepare('SELECT url, clicked_at, user_agent, location FROM clicks WHERE message_id = ? ORDER BY clicked_at DESC LIMIT 1')
               .bind(job.message_id).first();
-        if (matchedClick) { job.click_url = matchedClick.url; job.clicked_at = matchedClick.clicked_at; }
+        if (matchedClick) {
+          job.click_url = matchedClick.url;
+          job.clicked_at = matchedClick.clicked_at;
+          job.click_user_agent = matchedClick.user_agent || null;
+          job.click_location = matchedClick.location || null;
+        }
       } catch { /* The click time in due_at still formats correctly. */ }
     }
     if (!job) {
@@ -585,7 +666,9 @@ export default {
         try {
           const row = await env.DB.prepare('SELECT sent_at, recipients FROM messages WHERE id = ?').bind(id).first();
           const selfAddressed = isSelfAddressed(env, row?.recipients);
-          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request) && !selfAddressed) ctx.waitUntil(recordOpen(env, id, (request.headers.get('user-agent') || '').slice(0, 512) || null).catch(error => console.error('Open processing failed', error)));
+          const userAgent = (request.headers.get('user-agent') || '').slice(0, 512) || null;
+          const location = extractRequestLocation(request, userAgent, false);
+          if (row?.sent_at && Date.parse(row.sent_at) <= Date.now() && !isSelfViewRequest(request) && !selfAddressed) ctx.waitUntil(recordOpen(env, id, userAgent, location).catch(error => console.error('Open processing failed', error)));
         } catch (error) { console.error('Pixel lookup failed', error); }
       }
       return pixel();
@@ -783,11 +866,13 @@ export default {
         env.DB.prepare(`SELECT l.*, (SELECT COUNT(*) FROM clicks c WHERE c.link_id = l.id) AS click_count,
           (SELECT MAX(c2.clicked_at) FROM clicks c2 WHERE c2.link_id = l.id) AS last_clicked_at
           FROM links l WHERE l.message_id = ? ORDER BY l.rowid`).bind(id).all(),
-        env.DB.prepare('SELECT opened_at FROM open_events WHERE message_id = ? ORDER BY opened_at').bind(id).all()
+        env.DB.prepare('SELECT opened_at, user_agent, location FROM open_events WHERE message_id = ? ORDER BY opened_at').bind(id).all()
       ]);
       const base = readable(row);
       const clicks = clickRows.results.map(c => ({
-        id: c.id, linkId: c.link_id, url: c.url, clickedAt: c.clicked_at
+        id: c.id, linkId: c.link_id, url: c.url, clickedAt: c.clicked_at,
+        ...(c.location ? { location: c.location } : {}),
+        ...(parseClientPlatform(c.user_agent) ? { platform: parseClientPlatform(c.user_agent) } : {})
       }));
       const links = linkRows.results.map(l => ({
         id: l.id, url: l.url, clickCount: Number(l.click_count || 0), lastClickedAt: l.last_clicked_at
@@ -796,7 +881,15 @@ export default {
       if (base.createdAt) timeline.push({ type: 'created', at: base.createdAt });
       if (base.sentAt) timeline.push({ type: 'sent', at: base.sentAt });
       if (openRows.results.length) {
-        for (const open of openRows.results) timeline.push({ type: 'opened', at: open.opened_at });
+        for (const open of openRows.results) {
+          const platform = parseClientPlatform(open.user_agent);
+          timeline.push({
+            type: 'opened',
+            at: open.opened_at,
+            ...(open.location ? { location: open.location } : {}),
+            ...(platform ? { platform } : {})
+          });
+        }
       } else {
         if (base.firstOpenAt) timeline.push({ type: 'opened', at: base.firstOpenAt });
         if (base.lastOpenAt && base.lastOpenAt !== base.firstOpenAt) {
@@ -804,7 +897,15 @@ export default {
         }
       }
       for (const click of clicks) {
-        timeline.push({ type: 'clicked', at: click.clickedAt, url: click.url, linkId: click.linkId, clickId: click.id });
+        timeline.push({
+          type: 'clicked',
+          at: click.clickedAt,
+          url: click.url,
+          linkId: click.linkId,
+          clickId: click.id,
+          ...(click.location ? { location: click.location } : {}),
+          ...(click.platform ? { platform: click.platform } : {})
+        });
       }
       timeline.sort((a, b) => String(a.at).localeCompare(String(b.at)));
       return json({ ...base, clicks, links, timeline });
@@ -846,4 +947,4 @@ export default {
   }
 };
 
-export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag };
+export { recordOpen, recordClick, deliverDue, tokenEquals, emailFor, getSettings, isSelfViewRequest, formatLocalTime, normalizeRfcMessageId, isValidTimeZoneName, isValidLocaleTag, parseClientPlatform, extractRequestLocation };
